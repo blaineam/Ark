@@ -106,7 +106,11 @@ _cvm_define_shims() {
     [ -n "$out" ] || _cvm_die "screencapture without an output file is not forwarded (fail closed): $*"
     n=$(( $# - 1 )); gout="$_CVM_GRUN/cap-$RANDOM$RANDOM.${out##*.}"
     for a in "$@"; do i=$((i+1)); [ "$i" -le "$n" ] && args+=("$a"); done
-    _cvm_user /usr/sbin/screencapture ${args[@]+"${args[@]}"} "$gout" || return $?
+    cap_vm_dismiss_prompts
+    ( _cvm_user "$_CVM_GQA/tools/vmprep" ax-click "^Allow$" 6 >/dev/null 2>&1 ) & local dpid=$!   # a consent raised BY this capture
+    _cvm_user /usr/sbin/screencapture ${args[@]+"${args[@]}"} "$gout"; local rc=$?
+    wait "$dpid"; cap_vm_dismiss_prompts
+    [ "$rc" = 0 ] || return $rc
     mkdir -p "$(dirname "$out")"
     scp -q "${_CVM_SCP[@]}" "$_CVM_TARGET:$gout" "$out" 2>/dev/null || { rm -f "$out"; return 1; }
     _cvm_ssh_n "rm -f $(printf %q "$gout")" >/dev/null 2>&1
@@ -163,6 +167,15 @@ _ev=""; for _n in ${CAP_VM_ENV:-}; do [ -n "\${!_n+x}" ] && _ev+=" \$(printf %q 
 exec ssh "\${_CVM_SSH[@]}" "sudo launchctl asuser \\\$(id -u) env DEVELOPER_DIR=\$_CVM_DEV\$_ev $(printf %q "$g/${host#"$app"/}")\$(_cvm_q "\${_CVM_MAPPED[@]}")"
 WRAP
   chmod +x "$w"; printf %s "$w"
+}
+
+# Press away system prompts in the guest before a capture: privacy requests are DENIED ("Don't Allow"),
+# the periodic Screen Recording consent is allowed ("Allow"). Never a data-access grant.
+cap_vm_dismiss_prompts() {
+  cap_vm_enabled || return 0
+  _cvm_user "$_CVM_GQA/tools/vmprep" ax-click "^Don.t Allow$" 2 >/dev/null 2>&1
+  _cvm_user "$_CVM_GQA/tools/vmprep" ax-click "^Allow$" 3 >/dev/null 2>&1
+  return 0
 }
 
 # cap_vm_adhoc_copy SRC.app DEST.app — a copy of a provisioned/signed build that the guest will run. The guest has no
