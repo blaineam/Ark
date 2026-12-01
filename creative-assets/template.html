@@ -1,0 +1,424 @@
+<!doctype html>
+<!-- 🦝 Rocket — App Store Creative Assets template (OS 27).
+     Rendered headlessly by render.mjs via Playwright Chromium. The page draws one
+     asset (universal / header / search) from a payload injected with window.__init.
+     Design language: deep brand-gradient field sampled from the app icon, a large
+     blurred icon "aura" for organic color, and an icon + wordmark lockup that stays
+     strictly inside Apple's ART SAFE AREA (see spec.md). Everything outside the
+     safe rect is decorative bleed only. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+    position: relative;
+    background: #0c0d10;
+  }
+  #stage { position: absolute; inset: 0; overflow: hidden; }
+
+  /* background layers (bleed — may be cropped on device) */
+  .bg      { position: absolute; inset: 0; }
+  .glow    { position: absolute; border-radius: 50%; filter: blur(240px); opacity: .6; }
+  .aura    { position: absolute; opacity: .55;
+             -webkit-mask-image: radial-gradient(closest-side, #000 45%, transparent 76%);
+             mask-image: radial-gradient(closest-side, #000 45%, transparent 76%); }
+  .aura img { width: 100%; height: 100%; }
+  .sheen   { position: absolute; inset: 0; }
+  .vignette { position: absolute; inset: 0; }
+  .noise   { position: absolute; inset: 0; opacity: .045; mix-blend-mode: soft-light; }
+
+  /* the ART SAFE AREA container — all critical content lives inside */
+  .safe { position: absolute; display: flex; align-items: center; justify-content: center; }
+  .lockup { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; }
+  .lockup.column { flex-direction: column; text-align: center; }
+  .lockup.row    { flex-direction: row; text-align: left; }
+
+  .icon-wrap { position: relative; flex: none; }
+  .icon-clip { position: absolute; inset: 0; clip-path: url(#squircle); overflow: hidden; }
+  .icon-plate { position: absolute; inset: 0; }
+  img.app-icon { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .icon-glyph { position: absolute; }
+  img.icon-glyph { object-fit: contain; }
+  .icon-hairline { position: absolute; inset: 0; pointer-events: none; }
+
+  /* showcase style: real app UI in a device frame; tagline is the hero line */
+  .phone { position: absolute; }
+  .phone-screen { position: absolute; overflow: hidden; background: #000; }
+  .phone-screen img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .phone-bezel { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .show-words { position: absolute; display: flex; flex-direction: column; justify-content: center; }
+  .show-tagline { font-weight: 700; letter-spacing: -0.02em; line-height: 1.08; text-wrap: balance; }
+
+  .words { display: flex; flex-direction: column; min-width: 0; }
+  .column .words { align-items: center; }
+  .row    .words { align-items: flex-start; }
+  .title {
+    font-weight: 700; letter-spacing: -0.018em; line-height: 1.04;
+    white-space: nowrap;
+  }
+  .tagline {
+    font-weight: 500; letter-spacing: 0.002em; line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  /* guides overlay (review renders only — never uploaded) */
+  .guide-rect {
+    position: absolute; border: 6px solid #34c759;
+    box-shadow: 0 0 0 99999px rgba(0,0,0,.38);
+  }
+  .guide-label {
+    position: absolute; left: 0; bottom: -6px; transform: translateY(100%);
+    background: #34c759; color: #000; font-weight: 700; padding: .2em .5em;
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- Apple's iOS app-icon mask (22.5% continuous corners, from the official
+         icon grid) in objectBoundingBox units — NOT a bulgy superellipse -->
+    <clipPath id="squircle" clipPathUnits="objectBoundingBox">
+      <path d="M0,.359 C0,.233 0,.17 .025,.122 A.225,.225 0 0 1 .122,.025 C.17,0 .233,0 .359,0 L.641,0 C.767,0 .83,0 .878,.025 A.225,.225 0 0 1 .975,.122 C1,.17 1,.233 1,.359 L1,.641 C1,.767 1,.83 .975,.878 A.225,.225 0 0 1 .878,.975 C.83,1 .767,1 .641,1 L.359,1 C.233,1 .17,1 .122,.975 A.225,.225 0 0 1 .025,.878 C0,.83 0,.767 0,.641 Z"/>
+    </clipPath>
+  </defs>
+</svg>
+<div id="stage"></div>
+<script>
+'use strict';
+
+/* ---------- color helpers ---------- */
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0; const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      default: h = (r - g) / d + 4;
+    }
+    h /= 6;
+  }
+  return [h, s, l];
+}
+function hslCss(h, s, l, a = 1) {
+  return `hsla(${(h * 360).toFixed(1)}, ${(s * 100).toFixed(1)}%, ${(l * 100).toFixed(1)}%, ${a})`;
+}
+
+/* Sample the icon: dominant saturated hue + a secondary hue for the gradient.
+   Falls back to a neutral graphite palette for (near-)monochrome icons. */
+function samplePalette(img) {
+  const N = 48;
+  const cv = document.createElement('canvas'); cv.width = N; cv.height = N;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(img, 0, 0, N, N);
+  const d = cx.getImageData(0, 0, N, N).data;
+  const bins = Array.from({ length: 24 }, () => ({ w: 0, h: 0, s: 0, l: 0 }));
+  let satSum = 0, cnt = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3]; if (a < 200) continue;
+    const [h, s, l] = rgbToHsl(d[i], d[i + 1], d[i + 2]);
+    satSum += s; cnt++;
+    if (l < 0.04 || l > 0.97) continue;          // ignore pure black/white fills
+    const w = (s * 0.75 + 0.25) * (1 - Math.abs(l - 0.5) * 1.2) * (a / 255);
+    if (w <= 0) continue;
+    const b = bins[Math.floor(h * 24) % 24];
+    b.w += w; b.h += h * w; b.s += s * w; b.l += l * w;
+  }
+  const avgSat = cnt ? satSum / cnt : 0;
+  const ranked = bins.map((b, i) => ({ i, ...b })).filter((b) => b.w > 0)
+    .map((b) => ({ i: b.i, w: b.w, h: b.h / b.w, s: b.s / b.w, l: b.l / b.w }))
+    .sort((a, b) => b.w - a.w);
+  if (avgSat < 0.10 || !ranked.length) {
+    return { h1: 0.61, s1: 0.16, h2: 0.66, s2: 0.12, neutral: true };  // graphite + steel
+  }
+  const p = ranked[0];
+  let q = ranked.find((r) => {
+    const dh = Math.abs(r.i - p.i); return Math.min(dh, 24 - dh) >= 4 && r.w > p.w * 0.18;
+  });
+  if (!q) q = { h: (p.h + 0.09) % 1, s: p.s * 0.9 };
+  const lift = (s) => Math.min(1, Math.max(s, 0.42) * 1.05);
+  return { h1: p.h, s1: lift(p.s), h2: q.h, s2: lift(q.s), neutral: false };
+}
+
+function noiseTile() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const cx = cv.getContext('2d');
+  const im = cx.createImageData(256, 256);
+  for (let i = 0; i < im.data.length; i += 4) {
+    const v = 128 + (Math.random() - 0.5) * 255;
+    im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255;
+  }
+  cx.putImageData(im, 0, 0);
+  return cv.toDataURL('image/png');
+}
+
+/* ---------- layout ---------- */
+function fitText(el, maxWidth) {
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  const w = () => el.getBoundingClientRect().width;
+  if (w() > maxWidth) { size = size * (maxWidth / w()); el.style.fontSize = size + 'px'; }
+  return size;
+}
+
+const HAIRLINE = 'M0,.359 C0,.233 0,.17 .025,.122 A.225,.225 0 0 1 .122,.025 C.17,0 .233,0 .359,0 L.641,0 C.767,0 .83,0 .878,.025 A.225,.225 0 0 1 .975,.122 C1,.17 1,.233 1,.359 L1,.641 C1,.767 1,.83 .975,.878 A.225,.225 0 0 1 .878,.975 C.83,1 .767,1 .641,1 L.359,1 C.233,1 .17,1 .122,.975 A.225,.225 0 0 1 .025,.878 C0,.83 0,.767 0,.641 Z';
+
+// Build the icon exactly the way the OS composites an Icon Composer bundle:
+// plate fill behind glyph layers (each optionally tinted via CSS mask,
+// scaled and offset per icon.json). Legacy full-bleed PNGs draw as-is.
+function buildIconInto(clip, p) {
+  const box = p.icon || { legacy: p.iconDataUri };
+  if (box.legacy) {
+    const ic = new Image(); ic.className = 'app-icon'; ic.src = box.legacy;
+    clip.appendChild(ic);
+    return;
+  }
+  const plate = document.createElement('div');
+  plate.className = 'icon-plate';
+  plate.style.background = box.plate;
+  clip.appendChild(plate);
+  for (const layer of box.layers) {
+    const size = (layer.frac * 100).toFixed(2) + '%';
+    const left = ((0.5 + layer.dx - layer.frac / 2) * 100).toFixed(2) + '%';
+    const top = ((0.5 + layer.dy - layer.frac / 2) * 100).toFixed(2) + '%';
+    let el;
+    if (layer.tint) {
+      el = document.createElement('div');
+      el.style.background = layer.tint;
+      for (const pre of ['-webkit-mask', 'mask']) {
+        el.style.setProperty(`${pre}-image`, `url(${layer.dataUri})`);
+        el.style.setProperty(`${pre}-size`, 'contain');
+        el.style.setProperty(`${pre}-position`, 'center');
+        el.style.setProperty(`${pre}-repeat`, 'no-repeat');
+      }
+    } else {
+      el = new Image(); el.src = layer.dataUri;
+    }
+    el.className = (el.className ? el.className + ' ' : '') + 'icon-glyph';
+    el.style.width = size; el.style.height = size;
+    el.style.left = left; el.style.top = top;
+    clip.appendChild(el);
+  }
+}
+
+window.__init = async function (p) {
+  document.body.style.width = p.canvas.w + 'px';
+  document.body.style.height = p.canvas.h + 'px';
+  const stage = document.getElementById('stage');
+
+  // load the icon first — the palette drives everything
+  const icon = new Image();
+  icon.src = p.iconDataUri;
+  await icon.decode();
+
+  let pal = samplePalette(icon);
+  const dark = (p.theme || 'dark') !== 'light';
+  // accent: manual override always wins; accentFallback (the app's own
+  // AccentColor) rescues near-monochrome icons from the graphite palette.
+  const applyAccent = (hex) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return;
+    const n = parseInt(m[1], 16);
+    const [h, s] = rgbToHsl((n >> 16) & 255, (n >> 8) & 255, n & 255);
+    const s1 = Math.max(s, 0.42);
+    // the accent owns BOTH gradient hues — leaving the sampled secondary in
+    // place lets a stray glyph color (Blip's green bars) hijack the field
+    pal = { h1: h, s1, h2: (h + 0.075) % 1, s2: s1 * 0.85, neutral: false };
+  };
+  if (p.accent) applyAccent(p.accent);
+  else if (pal.neutral && p.accentFallback) applyAccent(p.accentFallback);
+
+  // background field
+  const L = dark ? { deep: 0.13, mid: 0.20, far: 0.10, glow: 0.42, txt: '#ffffff', sub: 'rgba(255,255,255,.66)' }
+                 : { deep: 0.96, mid: 0.90, far: 0.93, glow: 0.72, txt: '#0b0b0f', sub: 'rgba(10,10,15,.62)' };
+  const bg = document.createElement('div'); bg.className = 'bg';
+  bg.style.background = p.background ||
+    `linear-gradient(128deg, ${hslCss(pal.h1, pal.s1 * 0.85, L.deep)} 0%, ` +
+    `${hslCss(pal.h2, pal.s2 * 0.7, L.mid)} 58%, ${hslCss(pal.h1, pal.s1 * 0.8, L.far)} 100%)`;
+  stage.appendChild(bg);
+
+  const glow = document.createElement('div'); glow.className = 'glow';
+  const gs = Math.max(p.canvas.w, p.canvas.h) * 0.55;
+  glow.style.width = glow.style.height = gs + 'px';
+  glow.style.left = p.canvas.w * 0.06 + 'px'; glow.style.top = -gs * 0.35 + 'px';
+  glow.style.background = hslCss(pal.h1, pal.s1, L.glow, 0.8);
+  stage.appendChild(glow);
+
+  // blurred icon aura — organic, brand-specific color texture (decorative bleed)
+  // creative.json "aura": "normal" (default) | "soft" | "off" — soft/off tame
+  // multicolor glyphs that would otherwise overpower the brand field
+  const aura = document.createElement('div'); aura.className = 'aura';
+  if (p.aura === 'off') aura.style.display = 'none';
+  else if (p.aura === 'soft') aura.style.opacity = '0.28';
+  const as = p.canvas.h * 1.35;
+  aura.style.width = aura.style.height = as + 'px';
+  const auraRight = p.kind === 'header';
+  aura.style.left = auraRight ? (p.canvas.w - as * 0.72) + 'px' : (p.canvas.w - as) / 2 + 'px';
+  aura.style.top = (p.canvas.h - as) * (auraRight ? 0.5 : 0.28) + 'px';
+  aura.style.filter = `blur(${Math.round(p.canvas.h * 0.085)}px) saturate(1.6)`;
+  // screen (dark) / multiply (light): only the icon's *color* reaches the field,
+  // so a mostly-black icon can't smear grey over the gradient
+  aura.style.mixBlendMode = dark ? 'screen' : 'multiply';
+  const auraImg = new Image(); auraImg.src = p.iconDataUri; aura.appendChild(auraImg);
+  stage.appendChild(aura);
+
+  const sheen = document.createElement('div'); sheen.className = 'sheen';
+  sheen.style.background = dark
+    ? 'linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 42%)'
+    : 'linear-gradient(180deg, rgba(255,255,255,.5), rgba(255,255,255,0) 45%)';
+  stage.appendChild(sheen);
+
+  const vig = document.createElement('div'); vig.className = 'vignette';
+  vig.style.background = dark
+    ? 'radial-gradient(120% 120% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,.42) 100%)'
+    : 'radial-gradient(120% 120% at 50% 42%, rgba(255,255,255,0) 55%, rgba(255,255,255,.5) 100%)';
+  stage.appendChild(vig);
+
+  const noise = document.createElement('div'); noise.className = 'noise';
+  noise.style.backgroundImage = `url(${noiseTile()})`;
+  stage.appendChild(noise);
+
+  // safe-area content
+  const safe = document.createElement('div'); safe.className = 'safe';
+  safe.style.left = p.safe.x + 'px'; safe.style.top = p.safe.y + 'px';
+  safe.style.width = p.safe.w + 'px'; safe.style.height = p.safe.h + 'px';
+  stage.appendChild(safe);
+
+  // ---- showcase style: the store already shows the icon + name right next to
+  // these placements, so the asset shows the EXPERIENCE instead — real UI in a
+  // device frame on the brand field, with the tagline as the hero line.
+  if (p.style === 'showcase' && p.shots?.length) {
+    // Monkr's official bezel art (Apple Design Resources) + its display mask:
+    // the capture is clipped to the display shape and the bezel PNG sits on top.
+    const F = p.frame;
+    const phoneAspect = F.pngH / F.pngW;          // bezel PNG, portrait
+    const n = Math.min(p.shots.length, p.kind === 'header' ? 1 : 2);
+    // phones anchor to the right of the safe rect and bleed downward;
+    // widths are sized by the SCREEN, then scaled up to the bezel PNG
+    const bz = F.pngW / F.svgW;
+    const pw = bz * (p.kind === 'header' ? p.safe.h * 1.05 / (F.svgH / F.svgW) * 1.9
+             : p.kind === 'search' ? p.safe.w * 0.26 : p.safe.w * 0.30);
+    // A landscape app (creative.json "landscape": true, captures already turned 90° clockwise for
+    // Monkr): the phone lies on its side, sized by its long edge, wholly inside the safe rect, front
+    // phone low and left, second phone high and right behind it.
+    const longEdge = p.safe.w * (p.kind === 'header' ? 0.58 : 0.60);
+    const zone = p.landscape ? longEdge * (n > 1 ? 1.14 : 1.03) : pw * (n > 1 ? 1.55 : 1.12);
+    for (let i = n - 1; i >= 0; i--) {
+      const ph = document.createElement('div'); ph.className = 'phone';
+      const lw = longEdge * (i ? 0.84 : 1) / phoneAspect;
+      const w = p.landscape ? lw : pw * (i ? 0.92 : 1), h = w * phoneAspect;
+      ph.style.width = w + 'px'; ph.style.height = h + 'px';
+      if (p.landscape) {
+        const cx = i ? p.safe.x + p.safe.w - h / 2 : p.safe.x + p.safe.w - zone + h / 2;
+        const cy = p.safe.y + p.safe.h * (n > 1 ? (i ? 0.27 : 0.65) : 0.5);
+        ph.style.left = (cx - w / 2) + 'px';
+        ph.style.top = (cy - h / 2) + 'px';
+        ph.style.transform = `rotate(${-90 + (i ? 2.5 : -1.5)}deg)`;
+        // The filter is drawn before the turn: -x here is down on the canvas.
+        ph.style.filter = `drop-shadow(${-w * 0.07}px 0 ${w * 0.22}px rgba(0,0,0,${dark ? 0.55 : 0.3}))`;
+      } else {
+        ph.style.left = (p.safe.x + p.safe.w - zone + i * pw * 0.62) + 'px';
+        ph.style.top = (p.safe.y + p.safe.h * (0.08 + i * 0.16)) + 'px';
+        ph.style.transform = `rotate(${-3.5 - i * 3}deg)`;
+        ph.style.filter = `drop-shadow(0 ${w * 0.07}px ${w * 0.22}px rgba(0,0,0,${dark ? 0.55 : 0.3}))`;
+      }
+      const scr = document.createElement('div'); scr.className = 'phone-screen';
+      scr.style.left = F.screenLeft + '%'; scr.style.top = F.screenTop + '%';
+      scr.style.width = (F.svgW / F.pngW * 100) + '%'; scr.style.height = (F.svgH / F.pngH * 100) + '%';
+      scr.style.webkitMaskImage = scr.style.maskImage = `url("${F.display}")`;
+      scr.style.webkitMaskSize = scr.style.maskSize = '100% 100%';
+      const im = new Image(); im.src = p.shots[i];
+      scr.appendChild(im); ph.appendChild(scr);
+      const bezel = new Image(); bezel.src = F.bezel; bezel.className = 'phone-bezel';
+      ph.appendChild(bezel);
+      stage.appendChild(ph);
+      await Promise.all([im, bezel].map((x) => x.decode().catch(() => {})));
+    }
+    const words = document.createElement('div'); words.className = 'show-words';
+    words.style.left = p.safe.x + 'px';
+    words.style.top = p.safe.y + 'px'; words.style.height = p.safe.h + 'px';
+    words.style.width = (p.safe.w - zone - p.safe.w * 0.06) + 'px';
+    stage.appendChild(words);
+    const tag = document.createElement('div'); tag.className = 'show-tagline';
+    tag.textContent = p.tagline || p.title; tag.style.color = L.txt;
+    tag.style.fontSize = (p.kind === 'header' ? p.safe.h * (p.landscape ? 0.2 : 0.24) : p.safe.h * (p.landscape ? 0.118 : 0.13)) + 'px';
+    // Korean wraps at its spaces: mid-word breaks read badly at this size.
+    if (/[\uac00-\ud7a3]/.test(tag.textContent)) tag.style.wordBreak = 'keep-all';
+    words.appendChild(tag);
+    await document.fonts.ready;
+    // shrink until the tagline fits its column, both axes
+    let fs = parseFloat(tag.style.fontSize);
+    while ((tag.scrollWidth > words.clientWidth || tag.scrollHeight > p.safe.h * 0.9) && fs > 24) {
+      fs *= 0.94; tag.style.fontSize = fs + 'px';
+    }
+    if (p.guides) drawGuides();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return true;
+  }
+
+  const row = p.kind === 'header';
+  const lockup = document.createElement('div');
+  lockup.className = 'lockup ' + (row ? 'row' : 'column');
+  safe.appendChild(lockup);
+
+  const iconPx = row ? p.safe.h * 0.66 : Math.min(p.safe.h * 0.44, p.safe.w * 0.30);
+  const wrap = document.createElement('div'); wrap.className = 'icon-wrap';
+  wrap.style.width = wrap.style.height = iconPx + 'px';
+  wrap.style.filter = `drop-shadow(0 ${iconPx * 0.045}px ${iconPx * 0.12}px rgba(0,0,0,${dark ? 0.5 : 0.28}))`;
+  const clip = document.createElement('div'); clip.className = 'icon-clip';
+  wrap.appendChild(clip);
+  buildIconInto(clip, p);
+  wrap.insertAdjacentHTML('beforeend',
+    `<svg class="icon-hairline" viewBox="0 0 1 1" preserveAspectRatio="none">` +
+    `<path d="${HAIRLINE}" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="0.012"/></svg>`);
+  lockup.appendChild(wrap);
+
+  const words = document.createElement('div'); words.className = 'words';
+  if (row) words.style.marginLeft = iconPx * 0.42 + 'px';
+  else words.style.marginTop = p.safe.h * 0.075 + 'px';
+  lockup.appendChild(words);
+
+  const title = document.createElement('div'); title.className = 'title';
+  title.textContent = p.title; title.style.color = L.txt;
+  title.style.fontSize = (row ? p.safe.h * 0.30 : p.safe.h * 0.155) + 'px';
+  words.appendChild(title);
+
+  let tag = null;
+  if (p.tagline) {
+    tag = document.createElement('div'); tag.className = 'tagline';
+    tag.textContent = p.tagline; tag.style.color = L.sub;
+    tag.style.fontSize = (row ? p.safe.h * 0.115 : p.safe.h * 0.062) + 'px';
+    tag.style.marginTop = (row ? p.safe.h * 0.045 : p.safe.h * 0.032) + 'px';
+    words.appendChild(tag);
+  }
+
+  await document.fonts.ready;
+  // fit text into the safe rect (word budget = safe width minus icon in row mode)
+  const wordsBudget = row ? p.safe.w - iconPx * 1.42 : p.safe.w * 0.96;
+  fitText(title, wordsBudget);
+  if (tag) fitText(tag, wordsBudget * 0.92);
+
+  if (p.guides) drawGuides();
+
+  function drawGuides() {
+    const g = document.createElement('div'); g.className = 'guide-rect';
+    g.style.left = p.safe.x + 'px'; g.style.top = p.safe.y + 'px';
+    g.style.width = p.safe.w + 'px'; g.style.height = p.safe.h + 'px';
+    const lbl = document.createElement('div'); lbl.className = 'guide-label';
+    lbl.style.fontSize = Math.max(28, p.canvas.h * 0.028) + 'px';
+    lbl.textContent = `ART SAFE AREA ${p.safe.w}×${p.safe.h} @ (${p.safe.x},${p.safe.y}) — ${p.kind} ${p.canvas.w}×${p.canvas.h}`;
+    g.appendChild(lbl);
+    stage.appendChild(g);
+  }
+
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return true;
+};
+</script>
+</body>
+</html>

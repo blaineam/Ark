@@ -1,0 +1,32 @@
+# Soren — never commit local config, credentials, or run output.
+
+# Per-user / repo-local registry + credentials (secrets!)
+.soren.json
+credentials.json
+*.credentials.json
+.soren/
+config.local.json
+
+# Any project config marked local (per-machine paths, etc.)
+*.local.mjs
+projects/*.local.config.mjs
+
+# Run output — JUnit / JSON reports, step summaries
+soren-junit.xml
+soren-results.json
+*.junit.xml
+soren-report*.json
+
+# iCloud conflict copies swept aside by the cargo runner
+*.soren-dup
+
+# Node / tooling
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+
+# Caches / temp
+.cache/
+tmp/
+*.log

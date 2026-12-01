@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1220"/><stop offset=".6" stop-color="#163454"/><stop offset="1" stop-color="#1f4d74"/>
+    </linearGradient>
+    <linearGradient id="hull" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bfe0ff"/><stop offset="1" stop-color="#5a9cf0"/>
+    </linearGradient>
+    <!-- everything is drawn inside the icon's own rounded square, the sea included -->
+    <clipPath id="tile"><rect width="120" height="120" rx="27"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="120" height="120" fill="url(#sky)"/>
+    <circle cx="88" cy="30" r="7" fill="#eef4ff" opacity=".9"/>
+    <path d="M42 60h36v-9l-18-11-18 11z" fill="#f5f7fb"/>
+    <rect x="55" y="51" width="10" height="9" rx="2" fill="#163454"/>
+    <path d="M20 62h80l-10 20H30z" fill="url(#hull)"/>
+    <path d="M26 70h68" stroke="#1d4f8a" stroke-width="2.5" stroke-linecap="round" opacity=".55"/>
+    <path d="M-6 90c8 0 8-5 16-5s8 5 16 5 8-5 16-5 8 5 16 5 8-5 16-5 8 5 16 5 8-5 16-5 8 5 16 5v30H-6z" fill="#5ea0ff" opacity=".55"/>
+    <path d="M-6 99c8 0 8-5 16-5s8 5 16 5 8-5 16-5 8 5 16 5 8-5 16-5 8 5 16 5 8-5 16-5 8 5 16 5v21H-6z" fill="#5ea0ff" opacity=".8"/>
+  </g>
+</svg>

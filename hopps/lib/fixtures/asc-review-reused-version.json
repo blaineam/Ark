@@ -1,0 +1,83 @@
+{
+ "_note": "Synthetic: one appStoreVersion record (renamed 3.2.0 -> 3.2.1) reused by four submissions; the three older ones report its IN_REVIEW state.",
+ "data": [
+  {
+   "type": "reviewSubmissions",
+   "id": "aaaaaaaa-0000-4000-8000-000000000004",
+   "attributes": {
+    "submittedDate": "2026-10-08T09:00:00.000Z",
+    "platform": "MAC_OS",
+    "state": "IN_REVIEW"
+   },
+   "relationships": {
+    "appStoreVersionForReview": {
+     "data": {
+      "type": "appStoreVersions",
+      "id": "99999999-0000-4000-8000-000000000001"
+     }
+    }
+   }
+  },
+  {
+   "type": "reviewSubmissions",
+   "id": "aaaaaaaa-0000-4000-8000-000000000003",
+   "attributes": {
+    "submittedDate": "2026-10-07T20:00:00.000Z",
+    "platform": "MAC_OS",
+    "state": "COMPLETE"
+   },
+   "relationships": {
+    "appStoreVersionForReview": {
+     "data": {
+      "type": "appStoreVersions",
+      "id": "99999999-0000-4000-8000-000000000001"
+     }
+    }
+   }
+  },
+  {
+   "type": "reviewSubmissions",
+   "id": "aaaaaaaa-0000-4000-8000-000000000002",
+   "attributes": {
+    "submittedDate": "2026-10-07T18:00:00.000Z",
+    "platform": "MAC_OS",
+    "state": "COMPLETE"
+   },
+   "relationships": {
+    "appStoreVersionForReview": {
+     "data": {
+      "type": "appStoreVersions",
+      "id": "99999999-0000-4000-8000-000000000001"
+     }
+    }
+   }
+  },
+  {
+   "type": "reviewSubmissions",
+   "id": "aaaaaaaa-0000-4000-8000-000000000001",
+   "attributes": {
+    "submittedDate": "2026-10-07T16:00:00.000Z",
+    "platform": "MAC_OS",
+    "state": "COMPLETE"
+   },
+   "relationships": {
+    "appStoreVersionForReview": {
+     "data": {
+      "type": "appStoreVersions",
+      "id": "99999999-0000-4000-8000-000000000001"
+     }
+    }
+   }
+  }
+ ],
+ "included": [
+  {
+   "type": "appStoreVersions",
+   "id": "99999999-0000-4000-8000-000000000001",
+   "attributes": {
+    "versionString": "3.2.1",
+    "appStoreState": "IN_REVIEW"
+   }
+  }
+ ]
+}

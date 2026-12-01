@@ -1,0 +1,60 @@
+{
+ "_note": "Synthetic data in the shape of the store response. Every id, number, name and text is made up.",
+ "submissions": {
+  "data": [
+   {
+    "type": "betaFeedbackCrashSubmissions",
+    "id": "SyntheticSubmission0001",
+    "attributes": {
+     "createdDate": "2026-07-01T19:00:30.000Z",
+     "comment": "Example tester comment: it closed after I tapped the button.",
+     "email": "tester@example.com",
+     "deviceModel": "iPhone0_0",
+     "osVersion": "26.0",
+     "locale": "en-US",
+     "timeZone": "Etc/UTC",
+     "architecture": "arm64e",
+     "connectionType": "WIFI",
+     "pairedAppleWatch": null,
+     "appUptimeInMilliseconds": null,
+     "diskBytesAvailable": 1000000000,
+     "diskBytesTotal": 2000000000,
+     "batteryPercentage": 50,
+     "screenWidthInPoints": 400,
+     "screenHeightInPoints": 900,
+     "appPlatform": "IOS",
+     "devicePlatform": "IOS",
+     "deviceFamily": "IPHONE",
+     "buildBundleId": "com.example.myapp"
+    },
+    "relationships": {
+     "crashLog": {
+      "links": {
+       "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/SyntheticSubmission0001/relationships/crashLog",
+       "related": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/SyntheticSubmission0001/crashLog"
+      }
+     }
+    },
+    "links": {
+     "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/SyntheticSubmission0001"
+    }
+   }
+  ],
+  "links": {}
+ },
+ "crashLog": {
+  "data": {
+   "type": "betaCrashLogs",
+   "id": "MTAwMDAwMDAwMTpjb20uZXhhbXBsZS5teWFwcDoxLjIuMDoxMDA6MDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMEFC",
+   "attributes": {
+    "logText": "Incident Identifier: 00000000-0000-4000-8000-0000000000AB\nDistributor ID:      com.apple.TestFlight\nHardware Model:      iPhone0,0\nProcess:             MyApp [1000]\nPath:                /private/var/containers/Bundle/Application/00000000-0000-4000-8000-0000000000CD/MyApp.app/MyApp\nIdentifier:          com.example.myapp\nVersion:             1.2.0 (100)\nAppStoreTools:       17A000\nBeta:                YES\nCode Type:           ARM-64 (Native)\nRole:                Foreground\nParent Process:      launchd [1]\nCoalition:           com.example.myapp [2000]\n\nDate/Time:           2026-07-01 12:00:00.0000 -0700\nLaunch Time:         2026-07-01 11:50:00.0000 -0700\nOS Version:          iPhone OS 26.0 (23A000)\nRelease Type:        Beta\nReport Version:      104\n\nException Type:  EXC_CRASH (SIGABRT)\nException Codes: 0x0000000000000000, 0x0000000000000000\nTermination Reason: SIGNAL 6 Abort trap: 6\nTerminating Process: MyApp [1000]\n\nTriggered by Thread:  0\n\nLast Exception Backtrace:\n0   CoreFoundation                \t0x100000000 __exceptionPreprocess + 120 (:-1)\n1   libobjc.A.dylib               \t0x100000040 objc_exception_throw + 88 (:-1)\n2   AVFAudio                      \t0x100000080 -[AVAudioNode installTapOnBus:bufferSize:format:error:block:] + 400 (:-1)\n3   MyApp                         \t0x1000000c0 AudioBridge.startAudio() + 100 (AudioBridge.swift:40)\n4   MyApp                         \t0x100000100 AudioBridge.activate(remote:sessionId:me:localVideoTrack:) + 4 (AudioBridge.swift:20)\n5   MyApp                         \t0x100000140 SessionManager.startRelay(for:) + 200 (SessionManager.swift:300)\n6   MyApp                         \t0x100000180 <deduplicated_symbol> + 28\n7   libdispatch.dylib             \t0x1000001c0 _dispatch_client_callout + 16 (:-1)\n8   libdispatch.dylib             \t0x100000200 _dispatch_main_queue_drain + 500 (:-1)\n9   CoreFoundation                \t0x100000240 __CFRunLoopRun + 1700 (:-1)\n10  UIKitCore                     \t0x100000280 UIApplicationMain + 300 (:-1)\n11  SwiftUI                       \t0x1000002c0 runApp<A>(_:) + 100 (:-1)\n12  MyApp                         \t0x100000300 static MyApp.$main() + 52 (MyApp.swift:0)\n13  MyApp                         \t0x100000340 main + 64\n14  dyld                          \t0x100000380 start + 6000 (:-1)\n\nThread 0 name:\nThread 0 Crashed:\n0   libsystem_kernel.dylib        \t0x0000000100000000 __pthread_kill + 8\n1   libsystem_c.dylib             \t0x0000000100000040 abort + 148 (:-1)\n2   libobjc.A.dylib               \t0x0000000100000080 objc_exception_throw + 448 (:-1)\n3   AVFAudio                      \t0x00000001000000c0 -[AVAudioNode installTapOnBus:bufferSize:format:error:block:] + 400 (:-1)\n4   MyApp                         \t0x0000000100000100 AudioBridge.startAudio() + 100 (AudioBridge.swift:40)\n5   MyApp                         \t0x0000000100000140 AudioBridge.activate(remote:sessionId:me:localVideoTrack:) + 4 (AudioBridge.swift:20)\n6   MyApp                         \t0x0000000100000180 SessionManager.startRelay(for:) + 200 (SessionManager.swift:300)\n7   MyApp                         \t0x00000001000001c0 <deduplicated_symbol> + 28\n8   libdispatch.dylib             \t0x0000000100000200 _dispatch_client_callout + 16 (:-1)\n9   libdispatch.dylib             \t0x0000000100000240 _dispatch_main_queue_drain + 500 (:-1)\n10  CoreFoundation                \t0x0000000100000280 __CFRunLoopRun + 1700 (:-1)\n11  UIKitCore                     \t0x00000001000002c0 UIApplicationMain + 300 (:-1)\n12  SwiftUI                       \t0x0000000100000300 runApp<A>(_:) + 100 (:-1)\n13  MyApp                         \t0x0000000100000340 static MyApp.$main() + 52 (MyApp.swift:0)\n14  MyApp                         \t0x0000000100000380 main + 64\n15  dyld                          \t0x00000001000003c0 start + 6000 (:-1)\n\nThread 1:\n0   libsystem_kernel.dylib        \t0x0000000100000000 __workq_kernreturn + 8"
+   },
+   "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/betaCrashLogs/synthetic"
+   }
+  },
+  "links": {
+   "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/SyntheticSubmission0001/crashLog"
+  }
+ }
+}

@@ -1,0 +1,18 @@
+# The Hopps image builds from this directory (hopps/docker/Dockerfile). Keep secrets and local
+# state out of the build context, wherever they were put.
+.git
+**/.env
+**/.env.*
+**/*.env
+**/secrets.json
+**/*.p8
+**/*.pem
+**/*.key
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/.rocket
+**/.hopps
+**/local-key
+**/node_modules
+**/*.log

@@ -1,0 +1,10 @@
+{
+  "name": "rocket-asc",
+  "version": "0.1.0",
+  "description": "🦝 Rocket — a wisecracking raccoon that ships your apps to the App Store Connect.",
+  "type": "module",
+  "bin": { "rocket": "./rocket.mjs" },
+  "engines": { "node": ">=18" },
+  "private": true,
+  "license": "AGPL-3.0-only"
+}

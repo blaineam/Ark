@@ -1,0 +1,17 @@
+{
+  "name": "appstore-screenshots-toolkit",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Shared App Store screenshot pipeline: update .monkr saves, render framed images headlessly via Monkr, and replace screenshots in App Store Connect.",
+  "bin": {
+    "monkr-render": "./monkr-render.mjs",
+    "asc-screenshots": "./asc-screenshots.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  },
+  "scripts": {
+    "test": "node --test lib/display-types.test.mjs"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "app": "MyApp",
+  "version": "1.2.0",
+  "build": "TestFlight 1.2.0",
+  "currentBuild": 12,
+  "sections": [
+    {
+      "title": "Widgets",
+      "items": [
+        {
+          "id": "myapp.widgets.home",
+          "title": "Home Screen widget shows current data",
+          "steps": ["Add the small widget", "Change a value in the app", "Tap the widget"],
+          "expected": "The widget shows the new value and tapping it opens the matching screen.",
+          "tags": ["widgets"],
+          "minBuild": 12
+        },
+        {
+          "id": "myapp.widgets.lock-screen",
+          "title": "Lock Screen widget",
+          "steps": ["Add the Lock Screen widget"],
+          "expected": "It renders legibly in light and dark.",
+          "tags": ["widgets"],
+          "minBuild": 13
+        }
+      ]
+    },
+    {
+      "title": "Sync",
+      "items": [
+        {
+          "id": "myapp.sync.two-devices",
+          "title": "A change reaches a second device",
+          "steps": ["Edit a note on one device", "Open the app on another"],
+          "expected": "The edit appears without a manual refresh.",
+          "tags": ["manual"],
+          "blocked": "needs a second device"
+        }
+      ]
+    }
+  ]
+}

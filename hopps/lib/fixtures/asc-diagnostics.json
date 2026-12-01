@@ -1,0 +1,98 @@
+{
+ "_note": "Synthetic data in the shape of Apple's documented DiagnosticSignatures + DiagnosticLogs responses, plus the error the API returns for diagnosticType=CRASHES (build id made up).",
+ "crashesTypeError": "ASC GET /v1/builds/00000000-0000-4000-8000-000000000001/diagnosticSignatures?filter[diagnosticType]=CRASHES&limit=50 → 400 A parameter has an invalid value: 'CRASHES' is not a valid filter value. Expected one of: DISK_WRITES, HANGS, LAUNCHES",
+ "signatures": {
+  "data": [
+   {
+    "type": "diagnosticSignatures",
+    "id": "c2lnOnN5bnRoZXRpYw==",
+    "attributes": {
+     "diagnosticType": "HANGS",
+     "signature": "PlayerController.stopOutput()",
+     "weight": 40.5,
+     "insight": {
+      "insightType": "TREND",
+      "direction": "UP"
+     }
+    },
+    "relationships": {
+     "logs": {
+      "links": {
+       "related": "https://api.appstoreconnect.apple.com/v1/diagnosticSignatures/c2lnOnN5bnRoZXRpYw==/logs"
+      }
+     }
+    }
+   }
+  ]
+ },
+ "logs": {
+  "version": "1.0.0",
+  "productData": [
+   {
+    "signatureId": "c2lnOnN5bnRoZXRpYw==",
+    "diagnosticInsights": [],
+    "diagnosticLogs": [
+     {
+      "diagnosticMetaData": {
+       "bundleId": "com.example.Notes",
+       "event": "hang",
+       "eventDetail": "Hang 2.00 s",
+       "osVersion": "iPhone OS 26.0 (23A000)",
+       "appVersion": "2.3.0",
+       "buildVersion": "45",
+       "deviceType": "iPhone0,0",
+       "platformArchitecture": "arm64e"
+      },
+      "callStackTree": [
+       {
+        "callStackPerThread": true,
+        "callStacks": [
+         {
+          "callStackRootFrames": [
+           {
+            "binaryName": "ExampleNotes",
+            "symbolName": "main",
+            "fileName": "App.swift",
+            "lineNumber": 10,
+            "sampleCount": 20,
+            "subFrames": [
+             {
+              "binaryName": "SwiftUI",
+              "symbolName": "runApp<A>(_:)",
+              "sampleCount": 20,
+              "subFrames": [
+               {
+                "binaryName": "ExampleNotes",
+                "symbolName": "PlayerController.stopOutput()",
+                "fileName": "PlayerController.swift",
+                "lineNumber": 120,
+                "sampleCount": 18,
+                "isBlameFrame": true,
+                "subFrames": [
+                 {
+                  "binaryName": "AVFAudio",
+                  "symbolName": "-[AVSpeechSynthesizer stopSpeakingAtBoundary:]",
+                  "sampleCount": 18
+                 }
+                ]
+               },
+               {
+                "binaryName": "UIKitCore",
+                "symbolName": "-[UIApplication _run]",
+                "sampleCount": 2
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "hopps",
+  "version": "0.15.2",
+  "description": "🐰 Hopps — keen-eared operational awareness for your apps: store analytics, reviews, rankings, web + social, support inbox, and one-tap Claude fixes.",
+  "type": "module",
+  "bin": { "hopps": "./hopps.mjs" },
+  "scripts": { "test": "node --test 'lib/**/*.test.mjs'" },
+  "engines": { "node": ">=22.13" },
+  "private": true,
+  "license": "AGPL-3.0-only"
+}

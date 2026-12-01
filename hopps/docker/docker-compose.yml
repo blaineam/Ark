@@ -1,0 +1,61 @@
+# Hopps mesh node. Put this file next to a checkout (or copy) of the ARK root as ./ark, plus
+# hopps.env (secrets — see hopps.env.example). Then:  docker compose up -d --build
+#
+# Set your own values in a `.env` file beside this one (compose reads it for the ${…} below), or
+# edit your copy. For example:
+#   HOPPS_NODE=nas
+#   HOPPS_PUBLIC_URL=https://hopps.example.com
+#   HOPPS_PEERS=mac=https://my-mac.example-tailnet.ts.net
+#   TZ=Europe/London
+services:
+  hopps:
+    image: hopps:local
+    build:
+      context: ./ark
+      dockerfile: hopps/docker/Dockerfile
+    container_name: hopps
+    restart: unless-stopped
+    env_file: hopps.env          # HOPPS_MESH_TOKEN, store credentials … (never commit this)
+    environment:
+      HOPPS_NODE: "${HOPPS_NODE:-nas}"            # this node's name in the mesh
+      HOPPS_PRIORITY: "${HOPPS_PRIORITY:-2}"      # lowest number leads: give the Mac 1
+      # The URL your reverse proxy serves this node at. Empty = reached directly only.
+      HOPPS_PUBLIC_URL: "${HOPPS_PUBLIC_URL:-}"
+      HOPPS_TRUST_PROXY: "1"
+      # The address(es) the reverse proxy connects FROM, as this container sees them (IP or CIDR,
+      # comma-separated). Only these may set X-Forwarded-For / X-Forwarded-Host. Name the proxy
+      # alone, never a whole LAN. Empty = ignore those headers.
+      HOPPS_TRUSTED_PROXIES: "${HOPPS_TRUSTED_PROXIES:-}"
+      # 1 = anyone the trusted proxy reports from a tailnet address (the whole tailnet, shared
+      # users included) skips the password.
+      HOPPS_TAILNET_SKIPS_PASSWORD: "0"
+      HOPPS_TRUST_TAILSCALE_HEADERS: "0"          # not behind `tailscale serve`: a typed identity header must not count
+      HOPPS_TRUST_LOOPBACK: "0"                   # the password is required, whatever address a request seems to come from
+      HOPPS_PEERS: "${HOPPS_PEERS:-}"             # name=url,… of the other nodes
+      # Alerts to the ntfy iPhone app (secret ntfy-token in hopps.env or /data/secrets.json).
+      # Empty URL = off. CLICK_BASE is the dashboard a tapped alert opens.
+      HOPPS_NTFY_URL: "${HOPPS_NTFY_URL:-}"
+      HOPPS_NTFY_TOPIC: "${HOPPS_NTFY_TOPIC:-hopps}"
+      HOPPS_NTFY_CLICK_BASE: "${HOPPS_NTFY_CLICK_BASE:-}"
+      # Your website's apex, for site analytics and app icons (or cloudflare.domain in config.json).
+      HOPPS_SITE_DOMAIN: "${HOPPS_SITE_DOMAIN:-}"
+      TZ: "${TZ:-UTC}"
+    # A bridge container has no MagicDNS: if a URL above uses a tailnet name, map it to its address.
+    # extra_hosts:
+    #   - "my-mac.example-tailnet.ts.net:100.64.0.1"
+    volumes:
+      - hopps-data:/data         # database, config, backups, reports, rocket/ (ASC key + app list)
+    # Best: put your reverse proxy and Hopps on one docker network, target http://hopps:8787 and
+    # drop `ports`. A proxy on another machine needs a published port: bind it to ONE address of this
+    # host (never plain "8787:8787", which is every interface) and firewall it to the proxy. It is
+    # plain HTTP, so a password typed there directly crosses the network in the clear.
+    ports:
+      - "127.0.0.1:8787:8787"
+      # - "192.0.2.10:8787:8787"   # this host's LAN address, for a proxy on another machine
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  hopps-data:

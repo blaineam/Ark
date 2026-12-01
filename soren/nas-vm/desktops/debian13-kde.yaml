@@ -1,0 +1,58 @@
+#cloud-config
+hostname: soren-kde
+users:
+  - name: qa
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: 'ALL=(ALL) NOPASSWD:ALL'
+    ssh_authorized_keys: ['@SSH_KEY@']
+package_update: true
+package_upgrade: true
+packages:
+  - kde-plasma-desktop
+  - sddm
+  - dbus-x11
+  - libxkbcommon-x11-0
+  - mesa-vulkan-drivers
+  - libgl1-mesa-dri
+  - libegl1
+  - fontconfig
+  - fonts-noto-core
+  - fonts-dejavu-core
+write_files:
+  - path: /etc/sddm.conf.d/autologin.conf
+    content: |
+      [Autologin]
+      User=qa
+      Session=plasma
+      Relogin=true
+  # No lock screen or blanking: a test run must find the desktop as it left it.
+  - path: /etc/xdg/kscreenlockerrc
+    content: |
+      [Daemon]
+      Autolock=false
+      LockOnResume=false
+  - path: /etc/xdg/kwalletrc
+    content: |
+      [Wallet]
+      Enabled=false
+  - path: /usr/local/sbin/soren-finish
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Last provisioning step: report on the serial console whether the desktop really installed.
+      set -e
+      for p in kde-plasma-desktop sddm; do dpkg-query -W -f='${Status}' "$p" | grep -q 'install ok installed'; done
+      test -f /usr/share/wayland-sessions/plasma.desktop
+      # Its window would cover the app under test on every fresh boot.
+      apt-get purge -y plasma-welcome
+      systemctl set-default graphical.target
+      systemctl enable sddm ssh
+      systemctl mask sleep.target suspend.target hibernate.target systemd-networkd-wait-online.service
+      apt-get clean
+      touch /etc/cloud/cloud-init.disabled
+      fstrim -a || true
+      echo SOREN-PROVISION-OK > /dev/ttyS0
+runcmd:
+  - [sh, -c, '/usr/local/sbin/soren-finish || echo SOREN-PROVISION-FAILED > /dev/ttyS0']
+  - [poweroff]

@@ -1,0 +1,14 @@
+# Secrets never land in the repo — they live in env vars, the macOS keychain,
+# or ~/.levi/credentials.json (0600). Belt-and-suspenders:
+credentials.json
+*.credentials.json
+.env
+.env.*
+*.p8
+*.pem
+*.key
+
+# Scratch build products from `levi audit --deep` land in the OS tmpdir, not
+# here — but never commit one if it wanders in.
+levi-dd-*/
+*.log

@@ -1,0 +1,4 @@
+# file  sha256  url   (fetched and checked outside the guest; update all three together)
+libreoffice.msi 480fecf759fc6393bd614fbf43753eb95a8198fc1a065d41b727e3b664cd1e59 https://download.documentfoundation.org/libreoffice/stable/26.2.7/win/x86_64/LibreOffice_26.2.7_Win_x86-64.msi
+gvim-setup.exe 806c006b687bdc68e41b5c7bfc54e5593ff190d8d0544daaf65ef79317e2a7db https://github.com/vim/vim-win32-installer/releases/download/v9.2.1434/gvim_9.2.1434_x64_signed.exe
+openssh.msi 788d8643464a01eb63640a2fd746f9ed23d106b5a901a35f88dc8cd40e446ac9 https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64-v10.4.0.0.msi

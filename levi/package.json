@@ -1,0 +1,13 @@
+{
+  "name": "levi-l10n",
+  "version": "0.1.0",
+  "description": "🐆 Levi — a lynx-eyed localizer that keeps your apps speaking eight languages, on every surface.",
+  "type": "module",
+  "bin": { "levi": "./levi.mjs" },
+  "scripts": { "test": "node test-ai.mjs && node test-lint.mjs && node test-store.mjs && node --test test-security.mjs" },
+  "engines": { "node": ">=18" },
+  "files": ["levi.mjs", "lib/", "docs/", "README.md", "LICENSE"],
+  "keywords": ["localization", "i18n", "l10n", "translation", "xcstrings", "ai", "cli"],
+  "license": "AGPL-3.0-only",
+  "private": true
+}

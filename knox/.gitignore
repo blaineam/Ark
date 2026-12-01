@@ -1,0 +1,26 @@
+# Knox 🦊 — keep secrets and confidential output OUT of version control.
+
+# --- Secrets & local config (NEVER commit) ---
+# The user's prefs + any local credential material. Keys live in the OS keychain
+# or a 0600 credentials file under ~/.knox (outside the repo) — but if anyone
+# ever points KNOX_CONFIG_DIR here, this makes sure it can't be committed.
+credentials.json
+*.p8
+*.pem
+*.key
+.env
+.env.*
+config.local.json
+knox.local.config.mjs
+
+# --- Audit reports are CONFIDENTIAL ---
+# Reports may quote source that includes secrets or PII. Treat reports/ as
+# sensitive and gitignored by default. To share a report, export it deliberately
+# — do not commit the directory. (See README → "Reports are sensitive".)
+reports/
+!reports/.gitkeep
+
+# --- Node / tooling noise ---
+node_modules/
+npm-debug.log*
+.DS_Store

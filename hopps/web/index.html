@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hopps</title>
+<meta name="description" content="Operational awareness for your apps.">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111110" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hopps">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Main">
+    <a class="brand" href="#/"><span class="bunny" aria-hidden="true">🐰</span> Hopps</a>
+    <a href="#/" data-nav="overview" data-primary><span class="i" aria-hidden="true">◎</span><span>Overview</span></a>
+    <a href="#/apps" data-nav="apps" data-primary><span class="i" aria-hidden="true">▦</span><span>Apps</span></a>
+    <a href="#/users" data-nav="users"><span class="i" aria-hidden="true">👥</span><span>Users</span></a>
+    <a href="#/income" data-nav="income"><span class="i" aria-hidden="true">💵</span><span>Income</span></a>
+    <a href="#/reviews" data-nav="reviews"><span class="i" aria-hidden="true">★</span><span>Reviews</span><b class="badge" data-badge="unanswered"></b></a>
+    <a href="#/inbox" data-nav="inbox" data-primary><span class="i" aria-hidden="true">✉</span><span>Inbox</span><b class="badge" data-badge="openTickets"></b></a>
+    <a href="#/review" data-nav="review" data-primary><span class="i" aria-hidden="true">⏱</span><span>Review</span><b class="badge hot" data-badge="rejected"></b></a>
+    <a href="#/jobs" data-nav="jobs" data-primary><span class="i" aria-hidden="true">⚙</span><span>Fixes</span><b class="badge hot" data-badge="awaiting"></b></a>
+    <a href="#/crashes" data-nav="crashes"><span class="i" aria-hidden="true">✸</span><span>Crashes</span><b class="badge hot" data-badge="newCrashes"></b></a>
+    <a href="#/qa" data-nav="qa"><span class="i" aria-hidden="true">🦉</span><span>QA</span><b class="badge hot" data-badge="qaFailing"></b></a>
+    <a href="#/adhoc" data-nav="adhoc"><span class="i" aria-hidden="true">📲</span><span>Ad hoc</span><b class="badge hot" data-badge="adhocPending"></b></a>
+    <a href="#/plan" data-nav="plan"><span class="i" aria-hidden="true">☰</span><span>Plan</span></a>
+    <a href="#/web" data-nav="web"><span class="i" aria-hidden="true">◍</span><span>Web &amp; Social</span></a>
+    <a href="#/globe" data-nav="globe"><span class="i" aria-hidden="true">◉</span><span>Globe</span></a>
+    <a href="#/health" data-nav="health"><span class="i" aria-hidden="true">♥</span><span>Health</span></a>
+    <a href="#/settings" data-nav="settings"><span class="i" aria-hidden="true">🔔</span><span>Settings</span></a>
+    <button class="more-btn" type="button" aria-haspopup="dialog" aria-controls="more-sheet" aria-expanded="false"><span class="i" aria-hidden="true">⋯</span><span>More</span><b class="badge" data-badge="moreBadge"></b></button>
+  </nav>
+  <div id="more-sheet" class="more-sheet" role="dialog" aria-label="All pages" hidden><div class="more-scrim" data-close-more></div><div class="more-panel"><div class="more-grab" aria-hidden="true"></div><div class="more-links"></div></div></div>
+  <main id="view" tabindex="-1"><div class="loading">Listening…</div></main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

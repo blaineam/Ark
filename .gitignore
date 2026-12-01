@@ -1,0 +1,17 @@
+node_modules/
+.DS_Store
+*.log
+screenshots/build/
+**/.build*/
+*.xcarchive/
+__pycache__/
+.env
+
+# never commit machine-local config / secrets
+.rocket/
+*config.json
+*.p8
+AuthKey_*
+
+# Hopps Docker secrets
+hopps/docker/hopps.env

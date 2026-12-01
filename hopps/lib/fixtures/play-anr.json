@@ -1,0 +1,59 @@
+{
+ "_note": "Synthetic data in the shape of the store response. Every id, number, name and text is made up.",
+ "issues": {
+  "errorIssues": [
+   {
+    "name": "apps/com.example.notes/22222222222222222222222222222222",
+    "type": "APPLICATION_NOT_RESPONDING",
+    "cause": "com.example.notes.ui.listen.PlayerController.stopOutput",
+    "location": "Input dispatching timed out",
+    "errorReportCount": "1",
+    "distinctUsers": "1",
+    "lastErrorReportTime": "2026-10-06T00:00:00Z",
+    "issueUri": "https://play.google.com/console/developers/0000000000000000000/app/0000000000000000001/vitals/crashes/22222222222222222222222222222222/details",
+    "firstOsVersion": {
+     "apiLevel": "34"
+    },
+    "lastOsVersion": {
+     "apiLevel": "34"
+    },
+    "firstAppVersion": {
+     "versionCode": "14"
+    },
+    "lastAppVersion": {
+     "versionCode": "14"
+    },
+    "distinctUsersPercent": {
+     "value": "100.0000"
+    }
+   }
+  ]
+ },
+ "reports": {
+  "22222222222222222222222222222222": {
+   "errorReports": [
+    {
+     "name": "apps/com.example.notes/MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjI6c3ludGhldGljLXJlcG9ydA",
+     "type": "APPLICATION_NOT_RESPONDING",
+     "reportText": "\"main\" tid=1 Blocked\n  at android.speech.tts.TextToSpeech.runAction (TextToSpeech.java:100)\n  at android.speech.tts.TextToSpeech.stop (TextToSpeech.java:200)\n  at com.example.notes.ui.listen.PlayerController.stopOutput (PlayerController.kt:120)\n  at com.example.notes.ui.listen.PlayerController.begin (PlayerController.kt:90)\n  at com.example.notes.ui.listen.PlayerController.skip (PlayerController.kt:105)\n  at com.example.notes.ui.listen.PlayerBarKt.Transport$lambda$1 (PlayerBar.kt:42)\n  at androidx.compose.foundation.AbstractClickableNode$applySemantics$1.invoke (AbstractClickableNode.java:100)\n  at android.os.Handler.dispatchMessage (Handler.java:100)\n  at android.os.Looper.loop (Looper.java:200)\n  at android.app.ActivityThread.main (ActivityThread.java:300)\n  at java.lang.reflect.Method.invoke (Native method)\n  at com.android.internal.os.ZygoteInit.main (ZygoteInit.java:400)\n\n\"AsyncTask #1\" tid=51 Waiting\n  at jdk.internal.misc.Unsafe.park (Native method)\n  at java.util.concurrent.ThreadPoolExecutor.getTask (ThreadPoolExecutor.java:100)\n  at java.lang.Thread.run (Thread.java:200)\n\n\"Signal Catcher\" tid=2 Runnable\n  at (trimmed for the fixture)\n",
+     "issue": "apps/com.example.notes/errorIssues/22222222222222222222222222222222",
+     "eventTime": "2026-10-06T00:00:00Z",
+     "deviceModel": {
+      "deviceId": {
+       "buildBrand": "examplebrand",
+       "buildDevice": "exdev2"
+      },
+      "marketingName": "Example Phone 2"
+     },
+     "osVersion": {
+      "apiLevel": "34"
+     },
+     "appVersion": {
+      "versionCode": "14"
+     },
+     "vcsInformation": "generate_error_reason: NO_SUPPORTED_VCS_FOUND\n"
+    }
+   ]
+  }
+ }
+}

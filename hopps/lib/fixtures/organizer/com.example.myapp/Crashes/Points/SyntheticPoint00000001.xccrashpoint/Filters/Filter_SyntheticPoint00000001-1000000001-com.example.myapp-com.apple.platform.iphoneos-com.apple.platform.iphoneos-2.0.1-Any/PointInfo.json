@@ -1,0 +1,17 @@
+{
+ "isAppClip": false,
+ "sourceFileLineNumber": 551,
+ "pointIdentifier": {
+  "selectableAnalyticsPointIdentifier": {
+   "adamIdentifier": "1000000001",
+   "reportTypeIdentifier": "Xcode.Analytics.ReportType.CrashPoint",
+   "analyticsPointIdentifier": "SyntheticPoint00000001",
+   "bundleIdentifier": "com.example.myapp",
+   "platformSDKIdentifier": "com.apple.platform.iphoneos"
+  },
+  "uploadPlatformSDKIdentifier": "com.apple.platform.iphoneos"
+ },
+ "analyticsPointName": "MyApp: _RNvNvNtCsEXAMPLE00000_5alloc5alloc18handle_alloc_error8rt_error + 12",
+ "sourceFileName": "alloc.rs",
+ "hasFeedback": true
+}

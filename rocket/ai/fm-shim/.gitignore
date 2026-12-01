@@ -1,0 +1,3 @@
+# Rocket builds the shim out-of-tree (~/.rocket/fm-shim-build), but guard
+# against a manual `swift build` in this directory too.
+.build/

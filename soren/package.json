@@ -1,0 +1,10 @@
+{
+  "name": "soren-qa",
+  "version": "0.1.0",
+  "description": "🦉 Soren — a watchful owl that runs your projects' test suites across every platform and gates releases. The QA counterpart to Rocket.",
+  "type": "module",
+  "bin": { "soren": "./soren.mjs" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "engines": { "node": ">=18" },
+  "license": "AGPL-3.0-only"
+}

@@ -1,0 +1,7 @@
+# Windows 11 Enterprise Evaluation, x64 en-US. Expires 90 days after install: rebuild the base.
+# sha256 is the one Microsoft publishes: https://go.microsoft.com/fwlink/?LinkId=2382606
+win11-ent-eval-x64.iso bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38 https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us
+# Red Hat's signed virtio drivers (Fedora's virtio-win). Only the display driver is used: Windows'
+# basic display driver blocks S3 sleep. Versioned URL, HTTPS only (the "stable" alias redirects
+# over plain HTTP).
+virtio-win.iso 303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso

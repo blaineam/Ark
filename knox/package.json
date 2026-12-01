@@ -1,0 +1,20 @@
+{
+  "name": "knox",
+  "version": "0.1.0",
+  "description": "🦊 Knox — a watchful fox that runs AI-driven, code-level security audits of your codebases, on command.",
+  "type": "module",
+  "bin": { "knox": "./knox.mjs" },
+  "scripts": { "test": "node test-ai.mjs && node test-security.mjs" },
+  "engines": { "node": ">=18" },
+  "files": [
+    "knox.mjs",
+    "lib/",
+    "profiles/",
+    "docs/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": ["security", "audit", "sast", "ai", "cli", "crypto", "e2e"],
+  "license": "AGPL-3.0-only",
+  "private": true
+}

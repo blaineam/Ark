@@ -1,0 +1,59 @@
+{
+ "_note": "Synthetic data in the shape of the store response. Every id, number, name and text is made up.",
+ "issues": {
+  "errorIssues": [
+   {
+    "name": "apps/com.example.myapp/11111111111111111111111111111111",
+    "type": "CRASH",
+    "cause": "android.app.ActivityThread.generateForegroundServiceDidNotStopInTimeException",
+    "location": "android.app.RemoteServiceException$ForegroundServiceDidNotStopInTimeException",
+    "errorReportCount": "7",
+    "distinctUsers": "4",
+    "lastErrorReportTime": "2026-03-12T04:00:00Z",
+    "issueUri": "https://play.google.com/console/developers/0000000000000000000/app/0000000000000000001/vitals/crashes/11111111111111111111111111111111/details",
+    "firstOsVersion": {
+     "apiLevel": "35"
+    },
+    "lastOsVersion": {
+     "apiLevel": "35"
+    },
+    "firstAppVersion": {
+     "versionCode": "1200"
+    },
+    "lastAppVersion": {
+     "versionCode": "1200"
+    },
+    "distinctUsersPercent": {
+     "value": "100.0000"
+    }
+   }
+  ]
+ },
+ "reports": {
+  "11111111111111111111111111111111": {
+   "errorReports": [
+    {
+     "name": "apps/com.example.myapp/MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE6c3ludGhldGljLXJlcG9ydA",
+     "type": "CRASH",
+     "reportText": "Exception android.app.RemoteServiceException$ForegroundServiceDidNotStopInTimeException:\n  at android.app.ActivityThread.generateForegroundServiceDidNotStopInTimeException (ActivityThread.java:100)\n  at android.app.ActivityThread.throwRemoteServiceException (ActivityThread.java:200)\n  at android.app.ActivityThread$H.handleMessage (ActivityThread.java:300)\n  at android.os.Handler.dispatchMessage (Handler.java:100)\n  at android.os.Looper.loop (Looper.java:200)\n  at android.app.ActivityThread.main (ActivityThread.java:400)\n  at java.lang.reflect.Method.invoke\n  at com.android.internal.os.ZygoteInit.main (ZygoteInit.java:500)",
+     "issue": "apps/com.example.myapp/errorIssues/11111111111111111111111111111111",
+     "eventTime": "2026-03-11T07:00:00Z",
+     "deviceModel": {
+      "deviceId": {
+       "buildBrand": "examplebrand",
+       "buildDevice": "exdev1"
+      },
+      "marketingName": "Example Phone 1"
+     },
+     "osVersion": {
+      "apiLevel": "35"
+     },
+     "appVersion": {
+      "versionCode": "1200"
+     },
+     "vcsInformation": "generate_error_reason: NO_SUPPORTED_VCS_FOUND\n"
+    }
+   ]
+  }
+ }
+}

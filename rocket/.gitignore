@@ -1,0 +1,35 @@
+# 🦝 Rocket — never commit store credentials or secrets.
+#
+# Rocket reads every secret from an environment variable or the per-user config
+# at ~/.rocket/config.json (outside this repo, chmod 0600). Nothing secret should
+# ever live in the repo, but these patterns make an accidental drop a non-event.
+
+# App Store Connect API keys
+*.p8
+AuthKey_*.p8
+
+# Google Play service-account JSON (any name)
+*service-account*.json
+*service_account*.json
+play-*.json
+google-play-*.json
+
+# Microsoft Store / Azure AD secrets, and generic secret dumps
+*client-secret*
+*.pfx
+*.pem
+
+# Local env files
+.env
+.env.*
+!.env.example
+
+# A stray local copy of the Rocket config
+config.local.json
+rocket.config.json
+
+# OS cruft
+.DS_Store
+
+# QA server access token
+qa/state/.qa-token

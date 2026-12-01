@@ -1,0 +1,177 @@
+// Soren QA status. Soren (_shared/soren) records every run under ~/.soren:
+//   running/<project>-<pid>.json  a run in progress     latest/<project>.json  the last finished run
+//   runs/<project>/<iso>.json     history (newest 200)
+// This turns them into one snapshot ('soren', '_qa', 'status') that the dashboard reads and the
+// mesh replicates. Only the node that runs Soren (the Mac) has these files; elsewhere it skips.
+import { readdir, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { putSnapshot, get } from '../db.mjs';
+
+
+// "Best single suite per target" understates an app whose suites cover different code (iOS unit + macOS unit + UI
+// tests) AND overstates what there is to cover: the same shared source file is compiled into several targets
+// (an app's iOS, tvOS, extension and Watch targets), so summing targets counts it once per target. Soren keeps
+// each suite's covered/executable line numbers (~/.soren/lines/<project>/<suite>.json); here every Xcode target
+// that has them is replaced by ONE entry counted per unique source file: its executable lines once, its covered
+// lines the union over every suite and target. A file that changed between two suites' runs (different content
+// hash) is not combined — the newer suite's lines win. Non-Xcode targets (Go, Gradle, Rust) are left as measured.
+const expand = (r) => { const out = []; if (!r) return out; for (const part of r.split(',')) { const [a, b] = part.split('-').map(Number); for (let n = a; n <= (b ?? a); n++) out.push(n); } return out; };
+export async function unionLines(slug, bySuite, tgt) {
+  const dir = join(DIR, 'lines', slug);
+  const perSuite = [];
+  for (const f of await readdir(dir).catch(() => [])) {
+    if (!f.endsWith('.json')) continue;
+    const j = await readJson(join(dir, f)).catch(() => null);
+    if (j?.targets) perSuite.push(j);
+  }
+  if (!perSuite.length) return;
+  perSuite.sort((a, b) => (b.endedAt || '').localeCompare(a.endedAt || ''));   // newest first
+  const files = new Map();                                      // path → { h, e:Set, c:Set }
+  const covered = new Set();                                    // target names replaced
+  for (const j of perSuite) for (const [name, t] of Object.entries(j.targets)) {
+    if (!tgt[name]) continue;                                   // excluded or no longer measured
+    covered.add(name);
+    for (const [path, f] of Object.entries(t.files)) {
+      const cur = files.get(path);
+      if (!cur) files.set(path, { h: f.h, e: new Set(expand(f.e)), c: new Set(expand(f.c)) });
+      else if (cur.h === f.h) { for (const n of expand(f.e)) cur.e.add(n); for (const n of expand(f.c)) cur.c.add(n); }
+    }
+  }
+  if (!covered.size) return;
+  let exe = 0, cov = 0;
+  for (const f of files.values()) { exe += f.e.size; for (const n of f.c) if (f.e.has(n)) cov++; }
+  for (const name of covered) delete tgt[name];
+  tgt['Apple code (unique files, all suites)'] = { name: 'Apple code (unique files, all suites)', covered: cov, executable: exe, combined: perSuite.length };
+}
+
+export const meta = { name: 'soren', label: 'Soren QA', everyMinutes: 2 };
+const DIR = process.env.SOREN_CONFIG_DIR || join(homedir(), '.soren');
+const SOREN = fileURLToPath(new URL('../../../soren/soren.mjs', import.meta.url));
+const APPS_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+
+export async function needs() {
+  // Only the node that runs Soren has ~/.soren; a NAS leader leaves the Mac's snapshot alone.
+  return existsSync(DIR) || existsSync(SOREN) ? null : 'Soren is not on this node (it runs on the Mac)';
+}
+
+const readJson = async (p) => JSON.parse(await readFile(p, 'utf8'));
+
+// A red suite either had failing tests, or never got to run its tests (a crash, a wedged
+// simulator, a refused mount): "0 failed", "0 tests" or a bare exit code are the latter, and
+// are shown amber ("didn't run") instead of red.
+export function suiteState(s) {
+  if (s.skipped) return 'skip';
+  if (s.ok) return 'pass';
+  const sum = String(s.summary || '');
+  const failed = /(\d+) failed/.exec(sum);
+  if (failed && Number(failed[1]) > 0) return 'fail';
+  if (/TEST FAILED|BUILD FAILED|assert/i.test(sum)) return 'fail';
+  return 'error';
+}
+const runState = (r) => { const st = (r.suites || []).map(suiteState); return st.includes('fail') ? 'fail' : st.includes('error') ? 'error' : 'pass'; };
+const testCount = (sum) => { const m = /(\d+) (?:passed|tests)/.exec(String(sum || '')); return m ? Number(m[1]) : 0; };
+const platformsOf = (name) => {
+  const n = name.toLowerCase();
+  return [/ios|iphone|ipad/.test(n) && 'iOS', /mac/.test(n) && 'macOS', /tv/.test(n) && 'tvOS', /watch/.test(n) && 'watchOS', /android/.test(n) && 'Android',
+    /desktop|windows|linux|vm-/.test(n) && 'Desktop', /web/.test(n) && 'Web', /e2e/.test(n) && 'End-to-end'].filter(Boolean);
+};
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+export async function collect({ cfg, apps }) {
+  const appOf = (project) => apps.find((a) => a.name.toLowerCase() === String(project).toLowerCase())?.name || project;
+  const projects = {};
+  const entry = (name) => (projects[appOf(name)] ||= { app: appOf(name), project: name, running: null, latest: null, history: [] });
+
+  for (const f of await readdir(join(DIR, 'running')).catch(() => [])) {
+    if (!f.endsWith('.json')) continue;
+    const r = await readJson(join(DIR, 'running', f)).catch(() => null);
+    // A marker from this machine whose process is gone was abandoned (killed hard).
+    if (!r || (r.host === hostname() && !alive(r.pid))) continue;
+    entry(r.project).running = { kind: r.kind, suites: r.suites, startedAt: r.startedAt, host: r.host };
+  }
+  for (const f of await readdir(join(DIR, 'latest')).catch(() => [])) {
+    if (!f.endsWith('.json')) continue;
+    const r = await readJson(join(DIR, 'latest', f)).catch(() => null);
+    if (!r) continue;
+    const e = entry(r.project);
+    e.latest = r;
+    const slug = f.replace(/\.json$/, '');
+    // Runs usually cover a few suites each, so "current state" is each suite's most recent result
+    // across all runs, not just whatever the last run happened to include.
+    const files = (await readdir(join(DIR, 'runs', slug)).catch(() => [])).filter((x) => x.endsWith('.json')).sort();
+    const bySuite = {}, streaks = {};
+    for (const h of files) {
+      const run = await readJson(join(DIR, 'runs', slug, h)).catch(() => null);
+      if (!run) continue;
+      for (const s of run.suites || []) {
+        const st = suiteState(s);
+        if (st === 'pass' || st === 'skip') delete streaks[s.name]; else streaks[s.name] ||= run.endedAt;
+        bySuite[s.name] = { ...s, endedAt: run.endedAt, kind: run.kind };
+      }
+      if (files.indexOf(h) >= files.length - 20) e.history.push({ ok: run.ok, endedAt: run.endedAt, startedAt: run.startedAt, kind: run.kind,
+        suites: run.suites.map((s) => ({ name: s.name, ok: s.ok, skipped: s.skipped, ms: s.ms, summary: s.summary })) });
+    }
+    // A suite that hasn't run for a week while the rest of the app has is "stale": its old result
+    // says nothing about today's code, so it doesn't decide the app's state.
+    const newest = Object.values(bySuite).reduce((m, x) => (x.endedAt > m ? x.endedAt : m), '');
+    e.suites = Object.values(bySuite).sort((x, y) => x.name.localeCompare(y.name)).map((x) => {
+      const st = suiteState(x);
+      const stale = Date.parse(newest) - Date.parse(x.endedAt) > 7 * 864e5;
+      return { ...x, state: stale && st !== 'pass' ? 'stale' : st, stale };
+    });
+    // Measured line coverage: the best figure each app target got from any suite's latest run.
+    const tgt = {};
+    // Packages the apps depend on (qa.foreignTargets) are not the app's own code: a suite that links one
+    // reports it as a target of its own, and its low figure would pull down every app that uses it.
+    const FOREIGN_TARGETS = new Set(cfg?.qa?.foreignTargets || []);
+    for (const x of Object.values(bySuite)) for (const t of x.coverage?.targets || []) if (FOREIGN_TARGETS.has(t.name)) continue; else if (!tgt[t.name] || t.covered / t.executable > tgt[t.name].covered / tgt[t.name].executable) tgt[t.name] = t;
+    await unionLines(slug, bySuite, tgt);
+    const cov = Object.values(tgt), exe = cov.reduce((a, t) => a + t.executable, 0);
+    e.coverage = exe ? { percent: Math.round((cov.reduce((a, t) => a + t.covered, 0) / exe) * 1000) / 10, executable: exe, targets: cov.sort((a, b) => b.executable - a.executable) } : null;
+    // How long has each failing suite been failing? (the first failure in its current streak)
+    for (const x of e.suites.filter((x) => !['pass', 'skip', 'stale'].includes(x.state))) x.since = streaks[x.name] || x.endedAt;
+    e.ok = e.suites.every((x) => ['pass', 'skip', 'stale'].includes(x.state));
+    e.state = e.suites.some((x) => x.state === 'fail') ? 'fail' : e.suites.some((x) => x.state === 'error') ? 'error' : 'pass';
+    e.runs = files.length;
+    e.tests = e.suites.reduce((t, x) => t + testCount(x.summary), 0);
+    e.platforms = [...new Set(e.suites.flatMap((x) => platformsOf(x.name)))];
+    // One block per day: how the day ended (an agent's fail → fix → pass burst is a green day).
+    const days = {};
+    for (const h of e.history) days[h.endedAt.slice(0, 10)] = h;
+    e.days = Object.entries(days).slice(-14).map(([date, h]) => ({ date, state: runState(h), suites: h.suites.map((x) => `${x.name}: ${x.summary}`).join(' · ') }));
+  }
+  // Apps with a Soren config but no recorded run still belong on the board.
+  // (Soren looks in the app's folder and in <Apps>/<Name>/ — the latter for an app whose repo sits one level down.)
+  const hasConfig = (a) => [a.dir, a.repoDir, join(APPS_ROOT, a.name)].filter(Boolean).some((d) => existsSync(join(d, 'soren.config.mjs')));
+  for (const a of apps) if (!a.ignore && !projects[a.name] && hasConfig(a)) entry(a.name).configured = true;
+  for (const e of Object.values(projects)) e.configured = true;
+  // Archived apps keep their history but never count as failing.
+  for (const e of Object.values(projects)) e.archived = Boolean(apps.find((x) => x.name === e.app)?.archived);
+  // Only real apps: a Soren project whose name isn't one of the apps (a temporary config an agent
+  // ran under another name, e.g. "MyApp (ad-hoc)") never reaches the board.
+  for (const k of Object.keys(projects)) if (!apps.some((x) => x.name === k)) delete projects[k];
+  const status = { projects: Object.values(projects).sort((a, b) => a.app.localeCompare(b.app)) };
+  // Write only on change, so an idle Mac doesn't replicate the same snapshot every 2 minutes.
+  const prev = get("SELECT json FROM snapshots WHERE source = 'soren' AND app = '_qa' AND key = 'status'")?.json;
+  if (prev !== JSON.stringify(status)) putSnapshot('soren', '_qa', 'status', status);
+  alertNewFailures(prev, status);
+  const running = status.projects.filter((p) => p.running).length;
+  const failing = status.projects.filter((p) => p.latest && p.state === 'fail' && !p.archived).length;
+  return `${status.projects.length} projects · ${running} running · ${failing} failing`;
+}
+
+// A QA alert when an app goes red (not while it stays red): keyed by the failing run, so a
+// re-read of the same results never alerts again.
+function alertNewFailures(prevJson, status) {
+  let before = {};
+  try { before = Object.fromEntries((JSON.parse(prevJson || '{}').projects || []).map((p) => [p.app, p.state])); } catch { /* first run */ }
+  if (!prevJson) return;
+  for (const p of status.projects) {
+    if (p.archived || p.running || p.state !== 'fail' || before[p.app] === 'fail') continue;
+    const failing = (p.suites || []).filter((x) => x.state === 'fail').map((x) => x.name);
+    import('../notify.mjs').then((m) => m.notify({ type: 'qa', title: `${p.app}: QA failing`, body: failing.slice(0, 4).join(', ') || 'a suite failed', url: '/#/qa', key: `qa:${p.app}:${p.latest?.endedAt || ''}` })).catch(() => {});
+  }
+}

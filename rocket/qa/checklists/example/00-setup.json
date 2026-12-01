@@ -1,0 +1,18 @@
+{
+  "app": "Setup",
+  "version": "round prep",
+  "sections": [
+    {
+      "title": "Install test builds",
+      "items": [
+        {
+          "id": "setup.install.myapp",
+          "title": "Install MyApp from TestFlight",
+          "steps": ["Open TestFlight", "Install MyApp 1.2.0 (build 12 or newer)"],
+          "expected": "MyApp installs and launches to its first screen.",
+          "tags": ["install"]
+        }
+      ]
+    }
+  ]
+}
