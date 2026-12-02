@@ -1,0 +1,108 @@
+//! Store-screenshot automation. A scenes file says which devices to capture and what to do on each
+//! screen; Hank writes `<out>/[<locale>/]<key>/NN-scene.png` (the layout Monkr and Rocket's
+//! pipeline read) plus `manifest.json`.
+//!
+//! {"locale":"en-US","targets":[{"key":"iphone-6.9","device":"sim:UDID","appearance":"light","boot":true}],
+//!  "scenes":[{"name":"home","steps":[{"do":"open_url","url":"myapp://home"},{"do":"wait","ms":800}]}]}
+
+use crate::flow;
+use crate::ops::Hank;
+use crate::util::{fail, png_dims, Result};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::thread;
+
+pub fn slug(s: &str) -> String {
+    let t: String = s.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    t.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
+}
+
+pub fn file_name(index: usize, scene: &str) -> String {
+    format!("{:02}-{}.png", index + 1, slug(scene))
+}
+
+fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
+    let key = t["key"].as_str().unwrap_or("device").to_string();
+    let mut dev = t["device"].as_str().unwrap_or("").to_string();
+    let mut rows = Vec::new();
+    let fail_row = |scene: &str, e: String| json!({"key": key, "scene": scene, "ok": false, "error": e});
+    if t["boot"].as_bool() == Some(true) {
+        match h.exec("boot", &json!({"device": dev})) {
+            Ok(r) => dev = r.text,
+            Err(e) => {
+                rows.push(fail_row("(boot)", e.to_string()));
+                return rows;
+            }
+        }
+    }
+    if t["prepare"].as_bool() != Some(false) {
+        // Arms without store-prep (browsers, VMs) simply skip it.
+        let _ = h.exec("prepare_shots", &json!({"device": dev, "appearance": t["appearance"]}));
+    }
+    let out = base.join(&key);
+    for (i, sc) in scenes.iter().enumerate() {
+        let name = sc["name"].as_str().unwrap_or("scene");
+        let file = file_name(i, name);
+        let mut steps: Vec<Value> = sc["steps"].as_array().cloned().unwrap_or_default();
+        steps.push(json!({"do": "screenshot", "save": file, "max": 0}));
+        let f = json!({"device": dev, "steps": steps});
+        match flow::run(h, &f, &out) {
+            Ok(o) if o.ok => {
+                let bytes = std::fs::read(out.join(&file)).unwrap_or_default();
+                let (w, hh) = png_dims(&bytes).unwrap_or((0, 0));
+                rows.push(json!({"key": key, "scene": name, "ok": true, "file": format!("{key}/{file}"), "width": w, "height": hh}));
+            }
+            Ok(o) => rows.push(fail_row(name, o.steps.last().and_then(|s| s["error"].as_str()).unwrap_or("failed").to_string())),
+            Err(e) => rows.push(fail_row(name, e.to_string())),
+        }
+    }
+    rows
+}
+
+pub fn run(h: &Hank, spec: &Value, out: &Path) -> Result<(bool, Value)> {
+    let targets = spec["targets"].as_array().ok_or_else(|| crate::util::Error::Msg("scenes file needs `targets`".into()))?;
+    let scenes = spec["scenes"].as_array().cloned().unwrap_or_default();
+    if targets.is_empty() || scenes.is_empty() {
+        return fail("scenes file needs at least one target and one scene");
+    }
+    let base = match spec["locale"].as_str() {
+        Some(l) if slug(l) == l.to_lowercase().replace('_', "-") || l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => out.join(l),
+        Some(_) => return fail("`locale` is letters, digits and dashes (en-US)"),
+        None => out.to_path_buf(),
+    };
+    std::fs::create_dir_all(&base)?;
+    let rows: Vec<Value> = thread::scope(|s| {
+        let hs: Vec<_> = targets.iter().map(|t| s.spawn(|| target(h, t, &scenes, &base))).collect();
+        hs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
+    });
+    let ok = rows.iter().all(|r| r["ok"] == true);
+    let manifest = json!({"generated_by": "hank", "version": env!("CARGO_PKG_VERSION"), "locale": spec["locale"], "ok": ok, "shots": rows});
+    std::fs::write(base.join("manifest.json"), serde_json::to_string_pretty(&manifest)?)?;
+    Ok((ok, manifest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn names_are_ordered_and_safe() {
+        assert_eq!(file_name(0, "Home Screen!"), "01-home-screen.png");
+        assert_eq!(file_name(11, "../etc"), "12-etc.png");
+    }
+    #[test]
+    fn needs_targets_and_scenes() {
+        let h = Hank::new();
+        assert!(run(&h, &json!({}), &std::env::temp_dir()).is_err());
+        assert!(run(&h, &json!({"targets":[{}],"scenes":[]}), &std::env::temp_dir()).is_err());
+    }
+    #[test]
+    fn failing_scene_is_reported_not_hidden() {
+        let h = Hank::new();
+        let out = std::env::temp_dir().join(format!("hank-shots-test-{}", std::process::id()));
+        let spec = json!({"targets":[{"key":"k","device":"web:nonexistent","prepare":false}],"scenes":[{"name":"a","steps":[]}]});
+        let (ok, m) = run(&h, &spec, &out).unwrap();
+        assert!(!ok);
+        assert_eq!(m["shots"][0]["ok"], false);
+        assert!(out.join("manifest.json").is_file());
+    }
+}

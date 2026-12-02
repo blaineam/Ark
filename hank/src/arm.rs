@@ -61,6 +61,26 @@ pub trait Arm: Send + Sync {
     fn logs(&self, _id: &str, _lines: usize) -> Result<String> {
         no(self.name(), "logs", "")
     }
+    /// Run a command inside a guest (VMs).
+    fn exec(&self, _id: &str, _cmd: &str) -> Result<String> {
+        no(self.name(), "exec", "")
+    }
+    fn push(&self, _id: &str, _from: &str, _to: &str) -> Result<()> {
+        no(self.name(), "push", "")
+    }
+    fn pull(&self, _id: &str, _from: &str, _to: &str) -> Result<()> {
+        no(self.name(), "pull", "")
+    }
+    fn snapshot(&self, _id: &str, _tag: &str) -> Result<()> {
+        no(self.name(), "snapshot", "")
+    }
+    fn restore(&self, _id: &str, _tag: &str) -> Result<()> {
+        no(self.name(), "restore", "")
+    }
+    /// Define a new guest from a JSON spec; returns its id.
+    fn create(&self, _spec: &serde_json::Value) -> Result<String> {
+        no(self.name(), "vm_create", "")
+    }
     /// Store-screenshot prep: clean status bar, optional light/dark appearance.
     fn prepare_shots(&self, _id: &str, _appearance: Option<&str>) -> Result<()> {
         no(self.name(), "prepare_shots", "")

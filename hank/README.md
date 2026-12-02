@@ -27,7 +27,9 @@ hank doctor                                     # what is ready on this machine
 | Apple simulators: iOS, iPadOS, tvOS, watchOS, visionOS, CarPlay | list, boot, shutdown, screenshot, install, launch, terminate, open URL, logs, clean status bar and light/dark prep | tap, swipe, type (simctl has no input; the HID bridge is next) |
 | Android: phone, tablet, Wear OS, TV, Android Auto head unit | everything: boot AVDs by name, screenshot, tap, swipe, type, key, accessibility tree, install, launch, logs, demo-mode prep | Auto head-unit driving |
 | Browsers: Chrome, Edge, Firefox | open URL, headless screenshot | click, type, DOM tree (CDP/BiDi); Safari |
-| Guest VMs: Linux, macOS, Windows | `setup` installs the tooling and fetches/clones base images | boot, snapshot, shared folders, GPU (the VM arm, phase 2) |
+| Guest VMs, Linux (QEMU, hardware-accelerated) | create, boot a throwaway or persistent guest in about 30 s, screenshot, tap, swipe, type, key (any guest OS, via the virtual hardware), exec, push, pull, disk snapshot/restore, optional XFCE desktop | shared folders (Linux hosts), GPU passthrough |
+| Guest VMs, macOS (Tart, Apple silicon) | boot, shutdown, exec, screenshot (written, untested: needs Tart) | input (use the accessibility-trusted helper in `qa-vm`) |
+| Guest VMs, Windows (QEMU + swtpm) | boots a prepared image you supply; screen and input control work the same | the unattended Windows install, exec over OpenSSH |
 | Cluster, virtual network and Bluetooth, real devices, iMessage guest | not started | phases 3 and 4 |
 
 ## Use
@@ -54,6 +56,48 @@ anything (Tailscale, Apple ID, stores are yours to do). Windows guests use Micro
 asks you to accept its terms (`HANK_ACCEPT_WINDOWS_EVAL=1` with `--yes` for unattended use). Linux images are
 checksum-verified against Debian's `SHA512SUMS`. Override the macOS base image with `HANK_MACOS_IMAGE`.
 Apple's licence limits macOS guests to two per Mac, on Apple-silicon Macs.
+
+### Virtual machines
+
+Hank is also a small standalone VM tool. Guests live in `~/.hank/vms/<name>/`.
+
+```sh
+hank setup --platforms guest-linux             # QEMU + a checksum-verified Debian image
+hank vm_create dev linux                       # throwaway guest: boots from a fresh overlay, deleted at shutdown
+hank vm_create desk linux --desktop xfce       # persistent guest with a real desktop (first boot installs it)
+hank boot vm:dev                               # ~30 s on Apple silicon (hvf); KVM on Linux, WHPX on Windows
+hank exec vm:dev "uname -a"                    # SSH with a Hank-generated key; the guest has no password login
+hank push vm:dev ./app.deb /tmp/app.deb        # also: pull
+hank snapshot vm:dev clean                     # disk-level, crash-consistent
+hank restore vm:dev clean                      # rolls the disk back and reboots the guest
+hank screenshot vm:dev --out screen.png        # and tap / swipe / type / key: works for any guest OS
+hank shutdown vm:dev
+```
+
+Typing sends each key with a 35 ms hold and gap, which stayed byte-exact on a loaded host; faster
+timings dropped and stuck keys. Lower it with `HANK_KEY_MS` when the guest keeps up.
+
+Plain `linux` guests use Debian's cloud image, whose kernel has no display drivers: they are text-only and
+screenshots show "Display output is not active". Use `--desktop xfce` for anything you want to see. Set
+`HANK_VM_WINDOW=1` to watch the guest in a window. Full-state snapshots (`savevm`) are deliberately not used:
+they crash QEMU under Apple's hypervisor.
+
+### Store screenshots (Monkr)
+
+`hank shots scenes.json --out screenshots` captures every scene on every target, in parallel across devices, and
+writes the layout Monkr and Rocket's pipeline read: `<out>/<locale>/<key>/NN-scene.png` plus `manifest.json`
+(file, size, ok/error per shot). A failed scene is reported, never silently skipped; the exit code is 1.
+
+```json
+{ "locale": "en-US",
+  "targets": [ { "key": "iphone-6.9", "device": "sim:<UDID>", "appearance": "light", "boot": true },
+               { "key": "pixel-8",    "device": "android:avd/hank-phone", "boot": true } ],
+  "scenes":  [ { "name": "Home", "steps": [ { "do": "open_url", "url": "myapp://home" }, { "do": "wait", "ms": 800 } ] } ] }
+```
+
+Each target gets store-clean prep first (9:41 clock, full battery, optional `appearance`) where the platform
+supports it. Point `SCREENSHOTS_DIR` in an app's `.local-screenshots.conf` at `--out` and use each `key` as a
+`rawKey` to feed `monkr render` unchanged.
 
 ### MCP
 

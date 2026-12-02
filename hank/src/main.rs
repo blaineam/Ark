@@ -16,6 +16,7 @@ const HELP: &str = "hank: drive devices, simulators, emulators and browsers (Sor
   hank <verb> <device> [args...] [--out file] [--max N]   boot shutdown screenshot tree tap swipe type key
                                                           install launch terminate open_url logs prepare_shots
   hank run <flow.json> [--out dir] [--json]               replay a flow; exit 1 on the first failed step
+  hank shots <scenes.json> [--out dir]                    capture store screenshots (Monkr layout + manifest)
   hank lease <class> [--wait secs] -- <cmd...>            run a command inside a capacity slot (builds, sims)
   hank mcp                                                MCP server on stdio for LLM agents
 
@@ -50,6 +51,7 @@ fn main() -> ExitCode {
         }
         "setup" => hank::setup::setup(&argv[1..]),
         "run" => run_flow(&argv[1..]),
+        "shots" => shots_cmd(&argv[1..]),
         "lease" => lease(&argv[1..]),
         verb => verb_cmd(verb, &argv[1..]),
     }
@@ -73,15 +75,24 @@ fn verb_cmd(verb: &str, rest: &[String]) -> ExitCode {
         args.insert("max".into(), num_or_str(&m));
     }
     let names: Vec<&str> = spec.args.iter().map(|a| a.0).collect();
+    // any argument can also be given by name: --desktop xfce, --cpus 4
+    for n in &names {
+        if let Some(v) = flag(&mut rest, &format!("--{n}")) {
+            args.insert((*n).into(), num_or_str(&v));
+        }
+    }
     let mut pos = rest.into_iter();
     for (i, name) in names.iter().enumerate() {
         // `type` takes the whole remaining line as its text
-        if *name == "text" && i + 1 == names.len() {
+        if (*name == "text" || *name == "command") && i + 1 == names.len() {
             let t: Vec<String> = pos.by_ref().collect();
             if !t.is_empty() {
-                args.insert("text".into(), Value::from(t.join(" ")));
+                args.insert((*name).into(), Value::from(t.join(" ")));
             }
             break;
+        }
+        if args.contains_key(*name) {
+            continue;
         }
         if let Some(v) = pos.next() {
             args.insert((*name).into(), num_or_str(&v));
@@ -174,6 +185,40 @@ fn lease(rest: &[String]) -> ExitCode {
         Err(e) => {
             eprintln!("hank lease: cannot run {}: {e}", cmd[0]);
             ExitCode::from(127)
+        }
+    }
+}
+
+fn shots_cmd(rest: &[String]) -> ExitCode {
+    let mut rest = rest.to_vec();
+    let out = flag(&mut rest, "--out").unwrap_or_else(|| "screenshots".into());
+    let Some(file) = rest.first() else {
+        eprintln!("hank shots: needs a scenes file");
+        return ExitCode::from(2);
+    };
+    let spec = match std::fs::read_to_string(file).map_err(hank::util::Error::from).and_then(|t| serde_json::from_str::<Value>(&t).map_err(Into::into)) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("hank shots: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    match hank::shots::run(&Hank::new(), &spec, std::path::Path::new(&out)) {
+        Ok((ok, m)) => {
+            for r in m["shots"].as_array().into_iter().flatten() {
+                if r["ok"] == true {
+                    println!("ok   {}  {}x{}", r["file"].as_str().unwrap_or(""), r["width"], r["height"]);
+                } else {
+                    println!("FAIL {} / {}: {}", r["key"].as_str().unwrap_or(""), r["scene"].as_str().unwrap_or(""), r["error"].as_str().unwrap_or(""));
+                }
+            }
+            let sub = m["locale"].as_str().map(|l| format!("{l}/")).unwrap_or_default();
+            println!("manifest: {out}/{sub}manifest.json");
+            if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+        }
+        Err(e) => {
+            eprintln!("hank shots: {e}");
+            ExitCode::FAILURE
         }
     }
 }

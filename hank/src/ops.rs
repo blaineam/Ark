@@ -47,6 +47,12 @@ pub const VERBS: &[Verb] = &[
     Verb { name: "terminate", desc: "Stop an app by bundle id or package name.", args: &[DEV, ("app", "string", true)] },
     Verb { name: "open_url", desc: "Open a URL (deep link or web page).", args: &[DEV, ("url", "string", true)] },
     Verb { name: "logs", desc: "Recent device logs (last N lines, default 200).", args: &[DEV, ("lines", "integer", false)] },
+    Verb { name: "vm_create", desc: "Define a guest VM: os=linux|windows|macos, optional image, cpus, mem_mb, width, height, ephemeral=true|false (default true: boots a throwaway overlay), desktop=xfce (Linux: installs a desktop on first boot so screenshots show a real GUI; implies a persistent disk).", args: &[("name", "string", true), ("os", "string", true), ("image", "string", false), ("cpus", "integer", false), ("mem_mb", "integer", false), ("width", "integer", false), ("height", "integer", false), ("ephemeral", "string", false), ("desktop", "string", false), ("disk_gb", "integer", false)] },
+    Verb { name: "exec", desc: "Run a shell command inside a guest VM and return its output.", args: &[DEV, ("command", "string", true)] },
+    Verb { name: "push", desc: "Copy a host file or folder into a guest VM.", args: &[DEV, ("from", "string", true), ("to", "string", true)] },
+    Verb { name: "pull", desc: "Copy a file or folder out of a guest VM to the host.", args: &[DEV, ("from", "string", true), ("to", "string", true)] },
+    Verb { name: "snapshot", desc: "Save the running guest's full state (memory + disk) under a tag.", args: &[DEV, ("tag", "string", true)] },
+    Verb { name: "restore", desc: "Return a running guest to a saved tag.", args: &[DEV, ("tag", "string", true)] },
     Verb { name: "prepare_shots", desc: "Prepare for store screenshots: clean 9:41 status bar, full battery, optional appearance light|dark.", args: &[DEV, ("appearance", "string", false)] },
 ];
 
@@ -153,6 +159,30 @@ impl Hank {
             "logs" => {
                 let (arm, id) = self.resolve(&s("device")?)?;
                 Ok(Reply::text(arm.logs(&id, a["lines"].as_u64().unwrap_or(200) as usize)?))
+            }
+            "vm_create" => {
+                let arm = self.arms.iter().find(|a| a.name() == "vm").ok_or_else(|| Error::Msg("no vm arm".into()))?;
+                Ok(Reply::text(arm.create(a)?))
+            }
+            "exec" => {
+                let (arm, id) = self.resolve(&s("device")?)?;
+                Ok(Reply::text(arm.exec(&id, &s("command")?)?))
+            }
+            "push" => {
+                let (arm, id) = self.resolve(&s("device")?)?;
+                arm.push(&id, &s("from")?, &s("to")?).map(|_| Reply::ok())
+            }
+            "pull" => {
+                let (arm, id) = self.resolve(&s("device")?)?;
+                arm.pull(&id, &s("from")?, &s("to")?).map(|_| Reply::ok())
+            }
+            "snapshot" => {
+                let (arm, id) = self.resolve(&s("device")?)?;
+                arm.snapshot(&id, &s("tag")?).map(|_| Reply::ok())
+            }
+            "restore" => {
+                let (arm, id) = self.resolve(&s("device")?)?;
+                arm.restore(&id, &s("tag")?).map(|_| Reply::ok())
             }
             "prepare_shots" => {
                 let (arm, id) = self.resolve(&s("device")?)?;

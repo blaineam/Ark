@@ -46,7 +46,8 @@ pub fn load1() -> f64 {
 impl Sched {
     pub fn with_dir(dir: PathBuf) -> Self {
         let cores = thread::available_parallelism().map(|n| n.get()).unwrap_or(4) as f64;
-        Sched { dir, capacity: default_capacity(), max_load: cores * 1.5 }
+        let max_load = std::env::var("HANK_MAX_LOAD").ok().and_then(|v| v.parse().ok()).unwrap_or(cores * 1.5);
+        Sched { dir, capacity: default_capacity(), max_load }
     }
 
     /// ~/.hank/config.json: {"capacity":{"sim":2,"emu":1}, "max_load": 12}

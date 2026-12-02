@@ -165,3 +165,25 @@ mod tests {
         assert_eq!(unescape_xml("a &amp; b &quot;c&quot;"), "a & b \"c\"");
     }
 }
+
+/// (width, height) from a PNG's IHDR, or None if it is not a PNG.
+pub fn png_dims(png: &[u8]) -> Option<(u32, u32)> {
+    if png.len() < 24 || &png[..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let be = |i: usize| u32::from_be_bytes([png[i], png[i + 1], png[i + 2], png[i + 3]]);
+    Some((be(16), be(20)))
+}
+
+#[cfg(test)]
+mod png_tests {
+    use super::*;
+    #[test]
+    fn reads_png_header() {
+        let mut p = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        p.extend_from_slice(&1320u32.to_be_bytes());
+        p.extend_from_slice(&2868u32.to_be_bytes());
+        assert_eq!(png_dims(&p), Some((1320, 2868)));
+        assert_eq!(png_dims(b"nope"), None);
+    }
+}
