@@ -19,6 +19,8 @@ import { join } from 'node:path';
 
 const scratch = mkdtempSync(join(tmpdir(), 'knox-test-'));
 process.env.KNOX_CONFIG_DIR = join(scratch, 'config');
+// Keep the run hermetic: never read the developer's real Ari keychain item.
+process.env.KNOX_ARI_KEYCHAIN_SERVICE = 'knox-test-nonexistent-' + process.pid;
 
 // The stub: echo a minimal valid findings object regardless of the mission.
 const STUB = join(scratch, 'stub.mjs');
