@@ -1,0 +1,12 @@
+{
+  "name": "android login",
+  "device": "android:avd/Pixel_8",
+  "steps": [
+    { "do": "boot" },
+    { "do": "install", "path": "app/build/outputs/apk/debug/app-debug.apk" },
+    { "do": "launch", "app": "com.example.app" },
+    { "do": "expect_text", "text": "Sign in", "timeoutMs": 15000 },
+    { "do": "prepare_shots", "appearance": "dark" },
+    { "do": "screenshot", "save": "sign-in-dark.png", "max": 0 }
+  ]
+}

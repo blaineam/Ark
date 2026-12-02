@@ -226,3 +226,16 @@ Each runner returns:
 ```
 `printTable` renders these; `writeJUnit` turns them into `<testcase>`s
 (`<failure>` with the tail of `output`, `<skipped>` when `skipped`).
+
+### `hank`
+
+Replay a [Hank](../../hank/README.md) flow (steps against simulators, emulators or browsers) and gate on it.
+Hank queues device use itself, so many suites can run without overloading the host.
+
+```js
+{ type: 'hank', name: 'login-flow', flow: 'qa/login.flow.json', out: 'soren-artifacts/login',
+  // bin: '/path/to/hank'   // else HANK_BIN, else _shared/hank/target/{release,debug}/hank
+  // timeoutMs: 1200000 }
+```
+
+The suite fails on the first failed step; screenshots saved by the flow land in `out`.

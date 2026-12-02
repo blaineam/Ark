@@ -1,0 +1,8 @@
+{
+  "name": "web smoke",
+  "device": "web:chrome",
+  "steps": [
+    { "do": "open_url", "url": "https://example.com" },
+    { "do": "screenshot", "save": "home.png", "max": 800 }
+  ]
+}

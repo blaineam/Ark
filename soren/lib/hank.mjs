@@ -1,0 +1,57 @@
+// `hank` suite type: replay a Hank flow (JSON steps against devices, simulators, emulators or
+// browsers) and gate on its exit code. Hank does its own admission control, so many suites can
+// ask for devices at once without overloading the host. See ../hank/README.md.
+
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const abs = (root, p) => (!p ? root : isAbsolute(p) ? p : join(root, p));
+
+export function hankBin(suite = {}, env = process.env) {
+  if (suite.bin) return existsSync(suite.bin) ? suite.bin : null; // an explicit path never falls back
+  const candidates = [ env.HANK_BIN, join(HERE, '..', '..', 'hank', 'target', 'release', 'hank'), join(HERE, '..', '..', 'hank', 'target', 'debug', 'hank')];
+  return candidates.find((p) => p && existsSync(p)) || null;
+}
+
+export function configError(suite, root) {
+  if (!suite.flow) return 'no `flow` set (path to a Hank flow .json)';
+  if (!existsSync(abs(root, suite.flow))) return `flow not found: ${suite.flow}`;
+  try {
+    const f = JSON.parse(readFileSync(abs(root, suite.flow), 'utf8'));
+    if (!Array.isArray(f.steps)) return 'flow has no `steps` array';
+  } catch (e) { return `flow is not valid JSON: ${e.message}`; }
+  return null;
+}
+
+export async function runHank(suite, ctx) {
+  const t0 = Date.now();
+  const done = (ok, summary, output = '') => ({ name: suite.name, ok, ms: Date.now() - t0, summary, output });
+  const bad = configError(suite, ctx.root);
+  if (bad) return done(false, bad);
+  const bin = hankBin(suite, ctx.env || process.env);
+  if (!bin) return done(false, 'hank binary not found: build it with `cargo build --release` in _shared/hank, or set HANK_BIN');
+  const outDir = abs(ctx.root, suite.out || join('soren-artifacts', String(suite.name).replace(/[^a-z0-9]+/gi, '-')));
+  mkdirSync(outDir, { recursive: true });
+  const args = ['run', abs(ctx.root, suite.flow), '--out', outDir];
+  return new Promise((resolve) => {
+    let out = '';
+    const child = spawn(bin, args, { cwd: abs(ctx.root, suite.cwd), env: { ...process.env, ...(ctx.env || {}), ...(suite.env || {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => child.kill('SIGKILL'), suite.timeoutMs || 20 * 60_000);
+    const take = (d) => { const s = String(d); out += s; for (const l of s.split('\n')) if (l.trim()) ctx.log?.(l); };
+    child.stdout.on('data', take);
+    child.stderr.on('data', take);
+    child.on('error', (e) => { clearTimeout(timer); resolve(done(false, `cannot start hank: ${e.message}`, out)); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const steps = (out.match(/^(ok  |FAIL) /gm) || []).length;
+      resolve(done(code === 0, code === 0 ? `${steps} step(s) ok` : `exit ${code}`, out));
+    });
+  });
+}
+runHank.ready = (suite = {}) => {
+  const bin = hankBin(suite);
+  return bin ? { ok: true, detail: bin } : { ok: false, detail: 'hank binary not built (cargo build --release in _shared/hank)' };
+};

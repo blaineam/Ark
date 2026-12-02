@@ -1,0 +1,15 @@
+[package]
+name = "hank"
+version = "0.1.0"
+edition = "2021"
+description = "Hank: drive devices, simulators, emulators, browsers and VMs from one CLI, MCP server or CI step (part of Ark)"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

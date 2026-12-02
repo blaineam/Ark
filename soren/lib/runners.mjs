@@ -19,6 +19,7 @@ import { writeFileSync } from 'node:fs';
 import { CONFIG_DIR, loadRegistry } from './config.mjs';
 import * as qaVm from './vm.mjs';
 import { createNasRunner } from './nas.mjs';
+import { runHank } from './hank.mjs';
 
 // ---- shared helpers --------------------------------------------------------
 
@@ -1056,6 +1057,7 @@ export const RUNNERS = {
   utm: runUtm,
   'node-check': runNodeCheck,
   'nas-desktop': createNasRunner({ streamMasker, outputTestCounts, outputCoverage }),
+  hank: runHank,
 };
 
 export function getRunner(type) {

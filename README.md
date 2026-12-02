@@ -12,6 +12,7 @@ guided `setup`), so learning one is learning all of them. Use one or all.
 |---|---|---|---|
 | [**Rocket**](rocket/) | 🦝 | Ship | Builds, uploads and submits to the App Store, Google Play and the Microsoft Store; manages store metadata, pricing, territories and Game Center. |
 | [**Soren**](soren/) | 🦉 | QA | Runs each project's test suites (Xcode, cargo, Gradle, Node) and gates releases on green. |
+| [**Hank**](hank/) | 🐙 | Devices | Drives simulators, emulators, browsers and VMs from one CLI, MCP server or CI step, with guided setup and host-safe queuing. Soren's arms; also useful on its own. |
 | [**Knox**](knox/) | 🦊 | Security | AI-driven code audits with structured findings, dated reports and comparisons between runs. A first pass, not a substitute for an expert review. |
 | [**Levi**](levi/) | 🐆 | Language | Keeps String Catalogs, store metadata, Android and web strings translated, with drift tracking and audits. |
 | [**Hopps**](hopps/) | 🐰 | Awareness | A self-hosted dashboard for store analytics, ratings, reviews, crashes and a support inbox, with Claude-assisted fixes you start and approve. |
