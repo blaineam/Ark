@@ -488,7 +488,7 @@ export function parseEnrollment(buf) {
   if (start < 0 || end < 0) throw Object.assign(new Error('no device attributes in the request'), { status: 400 });
   const xml = Buffer.from(s.slice(start, end + 8), 'latin1').toString('utf8');
   const out = {};
-  for (const m of xml.matchAll(/<key>([^<]+)<\/key>\s*<string>([^<]*)<\/string>/g)) out[m[1]] = m[2].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;/g, "'").replace(/&quot;/g, '"');
+  for (const m of xml.matchAll(/<key>([^<]+)<\/key>\s*<string>([^<]*)<\/string>/g)) out[m[1]] = m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   return out;
 }
 

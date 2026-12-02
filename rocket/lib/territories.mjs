@@ -71,7 +71,11 @@ export function describeTerritories(codes) {
 //   exclude: eu, france, china        territories that must be unavailable
 //   new_territories: yes|no           availableInNewTerritories (optional)
 // Anything else is ignored, so a comment line is harmless.
-export const stripComments = (s) => String(s || '').replace(/<!--[\s\S]*?-->/g, '');
+export const stripComments = (s) => {
+  let out = String(s || '');
+  for (let prev; prev !== out;) { prev = out; out = out.replace(/<!--[\s\S]*?-->/g, ''); }
+  return out;
+};
 
 export function parseAvailabilityPolicy(body) {
   const pol = { exclude: null, newTerritories: null };

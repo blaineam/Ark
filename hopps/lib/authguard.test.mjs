@@ -1,6 +1,7 @@
 // A refused login pauses its collector until the password changes — no network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { isAuthRefusal, fingerprint, isPaused } from './authguard.mjs';
 
 test('server refusals count, network trouble does not', () => {
@@ -29,4 +30,11 @@ test('paused only for the exact refused password', () => {
   assert.ok(!isPaused(rec, 'other@b.c', 'old-pass'));
   assert.ok(!isPaused(null, 'a@b.c', 'old-pass'));
   assert.ok(!rec.includes('old-pass'));
+});
+
+test('values recorded before scrypt still pause, and the new value is not a fast hash', () => {
+  const legacy = createHash('sha256').update('hopps-authguard\0a@b.c\0old-pass').digest('hex').slice(0, 24);
+  assert.ok(isPaused(legacy, 'a@b.c', 'old-pass'));
+  assert.ok(!isPaused(legacy, 'a@b.c', 'new-pass'));
+  assert.match(fingerprint('a@b.c', 'old-pass'), /^s1:[0-9a-f]{48}$/);
 });

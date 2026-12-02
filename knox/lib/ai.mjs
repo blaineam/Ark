@@ -277,7 +277,7 @@ async function toolGrep(root, { pattern, path = '.', glob, max = 200 }, isExclud
   safeResolve(root, path, isExcluded);
   const abs = resolve(root, path);
   const re = new RegExp(pattern);
-  const globRe = glob ? new RegExp('^' + glob.replace(/[.]/g, '\\.').replace(/\*/g, '.*') + '$') : null;
+  const globRe = glob ? new RegExp('^' + glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$') : null;
   const skip = new Set(['target', '.build', 'DerivedData', 'node_modules', '.git']);
   const hits = [];
   const { readdir } = await import('node:fs/promises');

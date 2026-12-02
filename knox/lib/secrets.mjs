@@ -39,13 +39,11 @@ export const SECRETS = {
 export const ARI_KEYCHAIN_SERVICE = process.env.KNOX_ARI_KEYCHAIN_SERVICE || 'ari-local-api';
 const KEYCHAIN_SERVICE = SECRETS.anthropic.service;
 
-// Mask a secret for display: keep the shape, hide the value. Never returns the
-// full key. `sk-ant-…` → `sk-a………dead`.
+// Mask a secret for display: hide the value entirely and show only how long it is, so no
+// part of the key (not even its ends) reaches a terminal or a log.
 export function mask(secret) {
   if (!secret) return '(none)';
-  const s = String(secret);
-  if (s.length <= 10) return '••••••';
-  return `${s.slice(0, 4)}…${'•'.repeat(6)}…${s.slice(-4)}`;
+  return `•••••• (${String(secret).length} characters)`;
 }
 
 // ---- keychain (macOS) -------------------------------------------------------

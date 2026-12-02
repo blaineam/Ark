@@ -730,7 +730,7 @@ async function inboxView(q, id) {
       <button class="btn sm danger" data-ticket-status="spam" data-tid="${t.id}">Spam</button>
     </div>
     ${t.summary ? `<div class="card tight" style="background:var(--surface-2);margin-bottom:12px"><b>Claude's triage:</b> ${esc(t.summary)}${t.plan ? `<div class="small" style="margin-top:6px">${esc(t.plan)}</div>` : ''}<div class="small muted" style="margin-top:4px">${esc(t.category || '')} · ${esc(t.severity || '')} · ${t.fixable ? 'looks fixable in code' : 'probably not a code fix'}</div></div>` : '<div class="muted small" style="margin-bottom:12px">Triage pending…</div>'}
-    <details class="email" data-tid="${t.id}" ${!phone() || state.emailOpen?.[t.id] ? 'open' : ''}><summary>Email from ${esc(String(t.from_addr || '').replace(/\s*<[^>]+>/, '') || 'sender')}</summary><pre class="wrap">${esc(t.body)}</pre></details>
+    <details class="email" data-tid="${t.id}" ${!phone() || state.emailOpen?.[t.id] ? 'open' : ''}><summary>Email from ${esc(String(t.from_addr || '').split('<')[0].trim() || 'sender')}</summary><pre class="wrap">${esc(t.body)}</pre></details>
     ${replyBlock(t, mailto)}
     ${t.handoff ? `<div class="handoff"><div><b>Bigger than a quick fix?</b><div class="muted small">Open it as a Claude Code session in the desktop app${t.handoff.folder ? `, in ${esc(t.handoff.folder.split('/').slice(-1)[0])}` : ''}, with the email and triage filled in.</div></div>
       <div class="row"><a class="btn" href="${esc(`claude://code/new?q=${encodeURIComponent(t.handoff.prompt)}${t.handoff.folder ? `&folder=${encodeURIComponent(t.handoff.folder)}` : ''}`)}">🖥 Hand off to Claude</a><button class="btn" data-copy="#handoff-${t.id}">Copy prompt</button></div>

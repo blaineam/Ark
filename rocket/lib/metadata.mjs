@@ -58,10 +58,15 @@ export const COMMENT_STRIPPED_FIELDS = new Set(['review_notes']);
 // break, so it leaves no blank line behind; an inline one is cut in place. An
 // unclosed `<!--` is left alone rather than guessing where it was meant to end.
 export function stripHtmlComments(text) {
-  return text
-    .replace(/^[ \t]*<!--[\s\S]*?-->[ \t]*(?:\r?\n|$)/gm, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .trim();
+  let out = String(text);
+  // Repeat until stable so pieces left behind cannot join into a new comment.
+  for (let prev; prev !== out;) {
+    prev = out;
+    out = out
+      .replace(/^[ \t]*<!--[\s\S]*?-->[ \t]*(?:\r?\n|$)/gm, '')
+      .replace(/<!--[\s\S]*?-->/g, '');
+  }
+  return out.trim();
 }
 
 // Per-platform overrides: `## <field>_<suffix>` replaces `<field>` on that

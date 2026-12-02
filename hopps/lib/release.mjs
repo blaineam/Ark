@@ -26,6 +26,9 @@ import { runClaude, lastJSON, untrusted, UNTRUSTED_RULES } from './claude.mjs';
 import { api as ascApi } from './collectors/asc.mjs';
 import { log } from './brand.mjs';
 
+// Escape every regex metacharacter, so a version string can only ever match itself.
+const reEsc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const pexec = promisify(execFile);
 const git = async (cwd, ...a) => (await pexec('git', a, { cwd, maxBuffer: 64 << 20 })).stdout.trim();
 const ARK = fileURLToPath(new URL('../../', import.meta.url)); // this toolkit's root
@@ -112,7 +115,7 @@ export async function planRelease(cfg, name) {
     .split('\n').filter(Boolean).map((l) => { const [sha, ...s] = l.split('\t'); return { sha, subject: s.join('\t') }; })
     .filter((c) => !/^(Release|Bump|Merge)\b/i.test(c.subject))
     // drop the live release's own commits (its bump/changelog/fixes land after the version is created)
-    .filter((c) => !Object.values(platforms).some((v) => v.live && new RegExp(`(^|\\D)${v.live.replace(/\./g, '\\.')}(\\D|$)`).test(c.subject)))
+    .filter((c) => !Object.values(platforms).some((v) => v.live && new RegExp(`(^|\\D)${reEsc(v.live)}(\\D|$)`).test(c.subject)))
     .slice(0, 80);
   const shipped = all(`SELECT id, title, summary, commit_sha FROM jobs WHERE app = ? AND kind = 'fix' AND status = 'shipped' AND updated >= ? ORDER BY id`, name, since || '1970');
 
@@ -190,7 +193,7 @@ async function writeChangelog(dir, version, build, text, platforms) {
   const md = join(dir, 'CHANGELOG.md');
   if (existsSync(md)) {
     const s = await readFile(md, 'utf8');
-    if (new RegExp(`^## \\[?${version.replace(/\./g, '\\.')}\\b`, 'm').test(s)) return 'CHANGELOG.md (already has this version)';
+    if (new RegExp(`^## \\[?${reEsc(version)}\\b`, 'm').test(s)) return 'CHANGELOG.md (already has this version)';
     const i = s.search(/^## /m);
     const entry = `## ${version} — ${date}\n\n${text}\n\n`;
     await writeFile(md, i >= 0 ? s.slice(0, i) + entry + s.slice(i) : `${s.trimEnd()}\n\n${entry}`);
@@ -211,7 +214,7 @@ async function bump(appDir, xcodeproj, version, build, onLog) {
     let y = await readFile(yml, 'utf8');
     const m = /MARKETING_VERSION:\s*"?([\d.]+)"?/.exec(y), b = /CURRENT_PROJECT_VERSION:\s*"?(\d+)"?/.exec(y);
     if (!m) throw new Error('project.yml has no MARKETING_VERSION to bump');
-    y = y.replace(new RegExp(`MARKETING_VERSION:(\\s*)"?${m[1].replace(/\./g, '\\.')}"?`, 'g'), `MARKETING_VERSION:$1"${version}"`);
+    y = y.replace(new RegExp(`MARKETING_VERSION:(\\s*)"?${reEsc(m[1])}"?`, 'g'), `MARKETING_VERSION:$1"${version}"`);
     if (build && b) y = y.replace(new RegExp(`CURRENT_PROJECT_VERSION:(\\s*)"?${b[1]}"?`, 'g'), `CURRENT_PROJECT_VERSION:$1"${build}"`);
     await writeFile(yml, y);
     const xg = ['/opt/homebrew/bin/xcodegen', '/usr/local/bin/xcodegen'].find((p) => existsSync(p)) || 'xcodegen';
@@ -223,7 +226,7 @@ async function bump(appDir, xcodeproj, version, build, onLog) {
   const { marketing, build: curBuild } = await pbxValues(pbx);
   let s = await readFile(pbx, 'utf8');
   // Only the app's own current values — test targets keep their 1.0 / 1.
-  if (marketing) s = s.replace(new RegExp(`MARKETING_VERSION = "?${marketing.replace(/\./g, '\\.')}"?;`, 'g'), `MARKETING_VERSION = ${version};`);
+  if (marketing) s = s.replace(new RegExp(`MARKETING_VERSION = "?${reEsc(marketing)}"?;`, 'g'), `MARKETING_VERSION = ${version};`);
   if (build && curBuild) s = s.replace(new RegExp(`CURRENT_PROJECT_VERSION = "?${curBuild}"?;`, 'g'), `CURRENT_PROJECT_VERSION = ${build};`);
   await writeFile(pbx, s);
   return 'project.pbxproj';

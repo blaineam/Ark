@@ -91,8 +91,13 @@ function dropStyles(h) {
   const [head, ...rest] = h.split(/<style/i);
   return head + rest.map((part) => { const end = part.search(/<\/style>/i); return end < 0 ? '' : part.slice(end + 8); }).join('');
 }
-const stripHtml = (h) => dropStyles(h.slice(0, MAX_HTML)).replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n')
-  .replace(/<[^<>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+// Tag removal repeats until nothing changes, so "<<b>b>" cannot leave a tag behind.
+function dropTags(h) {
+  for (let prev; prev !== h;) { prev = h; h = h.replace(/<[^<>]*>/g, ''); }
+  return h;
+}
+const stripHtml = (h) => dropTags(dropStyles(h.slice(0, MAX_HTML)).replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n'))
+  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 
 // Every Authentication-Results header on its own, top to bottom (parseHeaders joins repeats).
 function authResultsOf(buf) {

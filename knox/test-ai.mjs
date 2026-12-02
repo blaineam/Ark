@@ -114,7 +114,7 @@ check('the ari secret has its own keychain service',
 check('the ari secret has its own file field',
   SECRETS.ari.field !== SECRETS.anthropic.field);
 check('mask hides the middle of a token',
-  !mask('ari-abcdefghijklmnop').includes('efghijkl'), mask('ari-abcdefghijklmnop'));
+  !mask('ari-abcdefghijklmnop').includes('efghijkl') && !mask('ari-abcdefghijklmnop').includes('ari-') && !mask('ari-abcdefghijklmnop').includes('mnop'), mask('ari-abcdefghijklmnop'));
 
 // Writing one secret must not destroy the other (credentials.json is shared).
 const { setApiKey, getApiKey } = await import('./lib/secrets.mjs');
@@ -123,8 +123,8 @@ await setAriToken('ari-testtoken-1111', 'file');
 const anth = await getApiKey({});
 const arik = await getAriToken({});
 check('storing the ari token preserves the anthropic key',
-  anth.key === 'sk-ant-testkey-0000', String(anth.key));
-check('the ari token round-trips', arik.key === 'ari-testtoken-1111', String(arik.key));
+  anth.key === 'sk-ant-testkey-0000', 'stored key differs');
+check('the ari token round-trips', arik.key === 'ari-testtoken-1111', 'stored token differs');
 
 const { statSync } = await import('node:fs');
 const credPath = join(process.env.KNOX_CONFIG_DIR, 'credentials.json');

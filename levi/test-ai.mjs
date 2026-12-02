@@ -81,7 +81,7 @@ await t('lintUnit catches specifier drift, quotes, android apostrophes', () => {
 
 await t('xcstrings: round-trip both styles byte-for-byte', () => {
   const xcodeStyle = `{\n  "sourceLanguage" : "en",\n  "strings" : {\n    "" : {},\n    "9" : {\n      "shouldTranslate" : false\n    },\n    "Hi %@" : {\n      "localizations" : {\n        "de" : {\n          "stringUnit" : {\n            "state" : "translated",\n            "value" : "Hallo %@"\n          }\n        }\n      }\n    }\n  },\n  "version" : "1.0"\n}\n`;
-  const compact = xcodeStyle.replaceAll('" : ', '": ').replace(/\{\}/, '{}').trimEnd();
+  const compact = xcodeStyle.replaceAll('" : ', '": ').trimEnd();
   for (const text of [xcodeStyle, compact]) {
     const style = xc.detectStyle(text);
     eq(xc.serializeOrdered(xc.parseOrdered(text), style), text, 'round-trip');
