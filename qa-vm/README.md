@@ -174,8 +174,12 @@ vm: { tartName: 'soren' }          // or SOREN_VM_TART=soren; provider 'tart' is
 Soren runs `tart list`, starts the guest detached with `tart run --no-graphics <name>` if it is stopped, takes its IP
 from `tart ip`, and waits for SSH. The guest is left running.
 
-Getting a guest: (a) clone a prebuilt image (`tart clone ghcr.io/cirruslabs/macos-tahoe-xcode:<xcode version> soren`:
-about 70 GB to download, macOS 26, user `admin`/`admin`; re-provision with `provision-guest.sh` and create the `soren`
-user), (b) build one from an IPSW (`tart create --from-ipsw latest soren`, then the GUI steps in "Building the guest
-from scratch"), or (c) convert the existing UTM guest's disk. A guest on an older macOS than your Xcode needs will not
-run tests built for the newer SDK: check `sw_vers` in the guest against your deployment targets first.
+Getting a guest (what was actually done): `tart clone ghcr.io/cirruslabs/macos-tahoe-vanilla:26.6.2 soren` (24 GB
+download, 50 GB on disk, macOS 26.6, user `admin`, SSH on; Tart defaults `user` to `admin` for this provider). The plain image has no
+Tart guest agent, so the key must be installed once by a person who types the guest's password:
+`SOREN_VM_USER=admin _shared/qa-vm/provision-guest.sh bootstrap $(tart ip soren)`, then
+`SOREN_VM_USER=admin _shared/qa-vm/provision-guest.sh setup $(tart ip soren)` copies Xcode (about 4 GB, since Xcode 27 is
+a thin app) and does the rest. macOS 26 is enough when your deployment targets are at most 26.x. Other sources: a prebuilt
+image with Xcode (`macos-tahoe-xcode`, about 70 GB download, 140 GB on disk), an IPSW (`tart create --from-ipsw latest soren`,
+then the GUI steps in "Building the guest from scratch"), or the existing UTM guest's disk. Tart now lives at
+github.com/openai/tart (Homebrew tap `openai/tools`; trust the `tart` and `softnet` formulae).

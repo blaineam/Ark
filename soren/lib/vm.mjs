@@ -27,9 +27,10 @@ const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;   // POSIX single-qu
 // An explicit suite value wins over env, env wins over the default.
 export function resolveVmConfig(vm, env = process.env, home = homedir()) {
   const o = vm && typeof vm === 'object' ? vm : {};
+  const provider = o.provider || env.SOREN_VM_PROVIDER || ((o.tartName || env.SOREN_VM_TART) ? 'tart' : 'utm');
   return {
     host: o.host || env.SOREN_VM_HOST || '',                       // '' → autodiscover
-    user: o.user || env.SOREN_VM_USER || 'soren',
+    user: o.user || env.SOREN_VM_USER || (provider === 'tart' ? 'admin' : 'soren'),   // Tart's stock images use `admin`
     key: o.key || env.SOREN_VM_KEY || join(home, '.ssh', 'soren_vm_ed25519'),
     connectTimeoutS: o.connectTimeoutS || 10,
     timeoutMs: o.timeoutMs || 90 * 60_000,                         // whole guest test run
@@ -38,7 +39,7 @@ export function resolveVmConfig(vm, env = process.env, home = homedir()) {
     hostnameHint: o.hostnameHint || 'soren',                       // preferred DHCP lease name when discovering
     bridge: o.bridge || 'bridge100',
     autoStart: o.autoStart !== false,                              // start the UTM guest when it's down
-    provider: o.provider || env.SOREN_VM_PROVIDER || ((o.tartName || env.SOREN_VM_TART) ? 'tart' : 'utm'),   // 'utm' | 'tart'
+    provider,                                                      // 'utm' | 'tart'
     tartName: o.tartName || env.SOREN_VM_TART || 'soren',          // Tart VM name (tart list)
     utmName: o.utmName || env.SOREN_VM_UTM || '^(soren|macos)$',   // UTM VM name (regex, case-insensitive); the guest is called "macOS" in UTM
     bootTimeoutMs: o.bootTimeoutMs || 4 * 60_000,                  // start → SSH answering

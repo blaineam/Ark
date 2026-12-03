@@ -18,6 +18,9 @@ test('a tartName selects the tart provider; utm stays the default', () => {
   assert.equal(resolveVmConfig(true, { SOREN_VM_TART: 'q' }, '/h').provider, 'tart');
   assert.equal(resolveVmConfig(true, { SOREN_VM_PROVIDER: 'tart' }, '/h').tartName, 'soren');
   assert.match(unreachableMessage(cfgFor(), []), /Tart "soren"/);
+  assert.equal(resolveVmConfig({ tartName: 'q' }, {}, '/h').user, 'admin', 'Tart stock images use admin');
+  assert.equal(resolveVmConfig(true, {}, '/h').user, 'soren', 'UTM guest keeps soren');
+  assert.equal(resolveVmConfig({ tartName: 'q', user: 'me' }, {}, '/h').user, 'me', 'an explicit user wins');
 });
 
 test('tart list output is parsed, junk is tolerated', () => {
