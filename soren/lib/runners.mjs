@@ -20,6 +20,7 @@ import { CONFIG_DIR, loadRegistry } from './config.mjs';
 import * as qaVm from './vm.mjs';
 import { createNasRunner } from './nas.mjs';
 import { runHank } from './hank.mjs';
+import { withHankLease } from './hanklease.mjs';
 import { remoteOptions, remoteCapture, clusterConfigured } from './remote.mjs';
 
 // ---- shared helpers --------------------------------------------------------
@@ -822,7 +823,11 @@ runXcodebuild.ready = (suite) => {
 // copies (incl. build/ .dex) before building. For `connected`: reuses a running
 // emulator, else boots `avd` and waits for full boot; skips (never hangs) if it
 // can't. Leaves the emulator running by default (fast reruns).
-async function runGradle(suite, ctx) {
+// Connected (emulator) runs take a Hank `emu` slot; plain unit runs don't need one.
+function runGradle(suite, ctx) {
+  return suite.connected && suite.bootEmulator !== false ? withHankLease('emu', { log: ctx.log }, () => runGradleInner(suite, ctx)) : runGradleInner(suite, ctx);
+}
+async function runGradleInner(suite, ctx) {
   const t0 = Date.now();
   const cwd = abs(ctx.root, suite.cwd || 'android');
   const gradlew = suite.gradlew || './gradlew';

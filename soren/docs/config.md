@@ -267,3 +267,10 @@ To turn suites on without editing a project (and keep project names out of share
 per-user file `~/.soren/remote.json`: `{ "projects": { "MyApp": { "core": { "include": ["core"], "tools": ["cargo"] } } } }`.
 Only suites that really take minutes (compiles) are worth it: a 0.2 s check is slower sent away than run here. Needs `~/.hank/cluster.json` (see
 `hank cluster add`) and a node started with `--allow-exec`.
+
+### Hank capacity slots (simulators and emulators)
+Simulator `xcodebuild-test` suites take a Hank `sim` slot and gradle `connected` suites an `emu` slot
+while they run, so every Soren run, agent and Hank flow on the Mac shares one admission limit (see
+`hank status`). The per-device locks stay: they keep two suites off the same device; the slot caps how
+many run at once (defaults: sim 2, emu 1; `~/.hank/config.json` overrides). A slot is a limiter, not a
+gate: with no Hank binary, `SOREN_NO_HANK=1`, or no slot free within an hour, the suite runs without one.
