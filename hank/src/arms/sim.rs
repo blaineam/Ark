@@ -143,7 +143,15 @@ impl Arm for Sim {
         }
         let mut a = vec!["launch", "--terminate-running-process", id];
         a.extend(split_launch(app));
-        sc(&a, T).map(|_| ())
+        match sc(&a, T) {
+            // Something else shut the device down mid-run (another session's `simctl shutdown all`):
+            // boot it again once and retry rather than failing the whole scene set.
+            Err(e) if e.to_string().contains("current state: Shutdown") => {
+                self.boot(id)?;
+                sc(&a, T).map(|_| ())
+            }
+            r => r.map(|_| ()),
+        }
     }
     fn terminate(&self, id: &str, app: &str) -> Result<()> {
         sc(&["terminate", id, app], T).map(|_| ())
