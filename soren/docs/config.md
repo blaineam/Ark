@@ -259,5 +259,11 @@ The project folder is synced to the node (only changed files; no `.git`, `node_m
 runs there, and the output, exit code and any `collect`ed files come back; the summary says which node ran it
 (`2 passed, 0 failed (on buildnode)`). Only opt in suites whose command works on Linux (no Xcode, no absolute Mac
 paths, no machine-specific `env`). If no node is reachable or has room within `waitSecs`, the suite runs locally
-unless `fallback: 'fail'`. `SOREN_NO_REMOTE=1` turns it off everywhere. Needs `~/.hank/cluster.json` (see
+unless `fallback: 'fail'`. `SOREN_NO_REMOTE=1` turns it off everywhere. `include: ['core', 'shared']` limits the sync to
+the folders the suite reads (a test that reads a file outside its own folder needs that folder included), and
+`maxFileKb` (default 1024) leaves large media out.
+
+To turn suites on without editing a project (and keep project names out of shared files), list them in the
+per-user file `~/.soren/remote.json`: `{ "projects": { "MyApp": { "core": { "include": ["core"], "tools": ["cargo"] } } } }`.
+Only suites that really take minutes (compiles) are worth it: a 0.2 s check is slower sent away than run here. Needs `~/.hank/cluster.json` (see
 `hank cluster add`) and a node started with `--allow-exec`.

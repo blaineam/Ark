@@ -140,8 +140,10 @@ execution as that node's user, so run it in a container (see `docker/`) with lim
 hank cluster exec --project blip --root . --tool cargo --cwd core --collect target/nextest -- cargo test
 ```
 
-The folder is synced incrementally (size + mtime; `.git`, `node_modules`, `target`, `build`-style folders and
-anything in `.hankignore` are skipped; symlinks are skipped), the command runs in a private per-project
+The folder is synced incrementally (size + mtime). Only files git considers part of the project are sent (so ignored
+build output never is), plus `.hankignore` names, minus `.git`, `node_modules`, `target` and similar; symlinks are skipped, and
+files over `--max-file-kb` (default 1024) are left out. `--include path` narrows the sync to the folders a command really
+reads (a test that reads `../shared/x.json` needs `shared` included too), the command runs in a private per-project
 workspace on the node (so build caches survive between runs), and output comes back with the job's exit code.
 `--collect` copies result files (JUnit XML, coverage) back to the same relative paths under `--out`.
 

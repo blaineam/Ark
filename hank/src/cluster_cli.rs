@@ -280,7 +280,7 @@ fn batch_cmd(nodes: &[NodeCfg], mut args: Vec<String>) -> ExitCode {
 
 fn exec_cmd(nodes: &[NodeCfg], mut args: Vec<String>) -> ExitCode {
     use crate::execlane::{run_somewhere, valid_project, ExecSpec};
-    const USAGE: &str = "usage: hank cluster exec --project NAME [--root DIR] [--label k=v] [--tool cargo] [--needs build] [--collect rel]... [--env K=V]... [--cwd rel] [--timeout S] [--exclude name]... [--out DIR] [--wait S] -- command args...";
+    const USAGE: &str = "usage: hank cluster exec --project NAME [--root DIR] [--label k=v] [--tool cargo] [--needs build] [--collect rel]... [--env K=V]... [--cwd rel] [--timeout S] [--exclude name]... [--include path]... [--max-file-kb 1024] [--out DIR] [--wait S] -- command args...";
     let Some(sep) = args.iter().position(|a| a == "--") else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
@@ -295,6 +295,8 @@ fn exec_cmd(nodes: &[NodeCfg], mut args: Vec<String>) -> ExitCode {
     let cwd = take(&mut args, "--cwd").unwrap_or_default();
     let collect = take_all(&mut args, "--collect");
     let excludes = take_all(&mut args, "--exclude");
+    let include = take_all(&mut args, "--include");
+    let max_file_kb: u64 = take(&mut args, "--max-file-kb").and_then(|w| w.parse().ok()).unwrap_or(1024);
     let tools = take_all(&mut args, "--tool");
     let env: Vec<(String, String)> = take_all(&mut args, "--env").into_iter().filter_map(|e| e.split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))).collect();
     let ls = match labels(&mut args) {
@@ -308,7 +310,7 @@ fn exec_cmd(nodes: &[NodeCfg], mut args: Vec<String>) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
-    let spec = ExecSpec { project, root, argv, env, cwd, timeout_s, collect, needs: needs.clone(), excludes };
+    let spec = ExecSpec { project, root, argv, env, cwd, timeout_s, collect, needs: needs.clone(), excludes, include, max_file_kb };
     let want = cluster::Want { needs: Some(needs), labels: ls, tools, exec: true };
     match run_somewhere(nodes, &spec, &want, &out, Duration::from_secs(wait)) {
         Ok(r) => {

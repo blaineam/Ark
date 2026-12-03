@@ -389,7 +389,7 @@ async function runCmd(suite, ctx) {
     args = [args[0], '--scratch-path', scratch, ...args.slice(1)];
   }
   const local = () => capture(suite.cmd, args, { cwd, env }, ctx);
-  const { code, out, remoteNode } = remoteOptions(suite) ? await remoteCapture(suite.cmd, args, { cwd }, ctx, suite, local) : await local();
+  const { code, out, remoteNode } = remoteOptions(suite, ctx) ? await remoteCapture(suite.cmd, args, { cwd }, ctx, suite, local) : await local();
   const ms = Date.now() - t0;
   const ok = code === 0;
   // A cmd suite is often a test runner in disguise (`swift test`, `python3 -m unittest`, a bare
@@ -501,7 +501,7 @@ async function runCargo(suite, ctx) {
   if (suite.args) args.push(...suite.args);
   const env = cargoEnv({ ...ctx.env, ...(suite.env || {}) });
   const local = () => capture('cargo', args, { cwd, env }, ctx);
-  const { code, out, remoteNode } = remoteOptions(suite) ? await remoteCapture('cargo', args, { cwd }, ctx, suite, local) : await local();
+  const { code, out, remoteNode } = remoteOptions(suite, ctx) ? await remoteCapture('cargo', args, { cwd }, ctx, suite, local) : await local();
   const ms = Date.now() - t0;
   const ok = code === 0;
   // Sum "test result: ok. N passed; M failed" lines for a tidy summary.
@@ -515,7 +515,7 @@ async function runCargo(suite, ctx) {
 runCargo.ready = (suite, ctx) => {
   const cwd = abs(ctx.root, suite.cwd || 'core');
   if (!existsSync(cwd)) return { ok: false, detail: `missing ${suite.cwd || 'core'}` };
-  if (remoteOptions(suite) && clusterConfigured()) return { ok: true, detail: 'remote (Hank cluster), local cargo as fallback' };
+  if (remoteOptions(suite, ctx) && clusterConfigured()) return { ok: true, detail: 'remote (Hank cluster), local cargo as fallback' };
   const cargo = spawnSync('cargo', ['--version'], { encoding: 'utf8', env: cargoEnv(process.env) });
   return { ok: cargo.status === 0, detail: cargo.status === 0 ? cargo.stdout.trim() : 'cargo not found' };
 };

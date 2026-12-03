@@ -64,41 +64,91 @@ fn ms(t: SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// List every regular file under `root` that is not excluded. Symlinks are skipped.
-pub fn scan(root: &Path, extra_excludes: &[String], lim: &Limits) -> Result<Vec<Entry>> {
-    let mut excludes: Vec<String> = DEFAULT_EXCLUDES.iter().map(|s| s.to_string()).collect();
-    excludes.extend(read_ignore(root));
-    excludes.extend(extra_excludes.iter().cloned());
+/// How to choose files.
+#[derive(Clone, Default)]
+pub struct ScanOpts {
+    /// Skip (not fail on) files bigger than this: media and binaries rarely matter to a test.
+    pub skip_over: Option<u64>,
+    /// If non-empty, only these paths (files or folders, relative to the root) are sent.
+    pub include: Vec<String>,
+    /// Extra names to leave out, besides the defaults and `.hankignore`.
+    pub excludes: Vec<String>,
+}
+
+fn is_excluded(rel: &str, excludes: &[String]) -> bool {
+    excludes.iter().any(|x| x == rel || rel.split('/').any(|c| c == x))
+}
+
+fn included(rel: &str, include: &[String]) -> bool {
+    include.is_empty() || include.iter().any(|i| rel == i || rel.starts_with(&format!("{}/", i.trim_end_matches('/'))))
+}
+
+/// Files git would consider part of the project (tracked, plus untracked-but-not-ignored). None if
+/// `root` is not in a git repository or git is missing: then the folder is walked instead.
+fn git_files(root: &Path) -> Option<Vec<String>> {
+    let out = std::process::Command::new("git").arg("-C").arg(root).args(["ls-files", "-co", "--exclude-standard", "-z"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(out.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()).collect())
+}
+
+fn walk_files(root: &Path, excludes: &[String]) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    let mut total = 0u64;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for e in fs::read_dir(&dir)?.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
             let Ok(ft) = e.file_type() else { continue };
-            let rel_path = e.path().strip_prefix(root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-            if ft.is_symlink() || excludes.iter().any(|x| *x == name || *x == rel_path) {
+            let rel = e.path().strip_prefix(root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            if ft.is_symlink() || is_excluded(&rel, excludes) {
                 continue;
             }
             if ft.is_dir() {
                 stack.push(e.path());
             } else if ft.is_file() {
-                let Some(rel) = clean_rel(&rel_path) else { continue };
-                let md = e.metadata()?;
-                if md.len() > lim.max_file {
-                    return fail(format!("{rel} is {} MB, over the {} MB per-file limit (add it to .hankignore)", md.len() >> 20, lim.max_file >> 20));
-                }
-                total += md.len();
-                if total > lim.max_total || out.len() >= lim.max_files {
-                    return fail("project is too large to sync (add build output to .hankignore)");
-                }
-                #[cfg(unix)]
-                let mode = std::os::unix::fs::PermissionsExt::mode(&md.permissions()) & 0o777;
-                #[cfg(not(unix))]
-                let mode = 0o644;
-                out.push(Entry { path: rel, size: md.len(), mtime_ms: md.modified().map(ms).unwrap_or(0), mode });
+                out.push(rel);
             }
         }
+    }
+    Ok(out)
+}
+
+/// List the files to sync. Symlinks are never sent. Uses git's view when available (so ignored build
+/// output is never considered), otherwise walks the folder.
+pub fn scan(root: &Path, o: &ScanOpts, lim: &Limits) -> Result<Vec<Entry>> {
+    let mut excludes: Vec<String> = DEFAULT_EXCLUDES.iter().map(|s| s.to_string()).collect();
+    excludes.extend(read_ignore(root));
+    excludes.extend(o.excludes.iter().cloned());
+    let listed = match git_files(root) {
+        Some(l) => l,
+        None => walk_files(root, &excludes)?,
+    };
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    for rel_path in listed {
+        let Some(rel) = clean_rel(&rel_path) else { continue };
+        if is_excluded(&rel, &excludes) || !included(&rel, &o.include) {
+            continue;
+        }
+        let Ok(md) = fs::symlink_metadata(root.join(&rel)) else { continue };
+        if !md.is_file() {
+            continue; // symlinks, submodule folders, files deleted since git listed them
+        }
+        if o.skip_over.map(|cap| md.len() > cap).unwrap_or(false) {
+            continue;
+        }
+        if md.len() > lim.max_file {
+            return fail(format!("{rel} is {} MB, over the {} MB per-file limit (add it to .hankignore)", md.len() >> 20, lim.max_file >> 20));
+        }
+        total += md.len();
+        if total > lim.max_total || out.len() >= lim.max_files {
+            return fail("project is too large to sync: add `include` paths or a lower --max-file-kb");
+        }
+        #[cfg(unix)]
+        let mode = std::os::unix::fs::PermissionsExt::mode(&md.permissions()) & 0o777;
+        #[cfg(not(unix))]
+        let mode = 0o644;
+        out.push(Entry { path: rel, size: md.len(), mtime_ms: md.modified().map(ms).unwrap_or(0), mode });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(out)
@@ -204,12 +254,12 @@ mod tests {
         fs::write(src.join("sub/run.sh"), "#!/bin/sh\necho hi\n").unwrap();
         #[cfg(unix)]
         fs::set_permissions(src.join("sub/run.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let es = scan(&src, &[], &Limits::project()).unwrap();
+        let es = scan(&src, &ScanOpts::default(), &Limits::project()).unwrap();
         assert_eq!(es.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["a.txt", "sub/run.sh"]);
         let n = read_bundle(&write_bundle(&src, &es).unwrap(), &dst, &Limits::project()).unwrap();
         assert_eq!(n, 2);
         assert_eq!(fs::read_to_string(dst.join("a.txt")).unwrap(), "hello");
-        let again = scan(&dst, &[], &Limits::project()).unwrap();
+        let again = scan(&dst, &ScanOpts::default(), &Limits::project()).unwrap();
         assert_eq!(again[0].mtime_ms, es[0].mtime_ms, "mtime must survive so the next sync sends nothing");
         #[cfg(unix)]
         assert_eq!(again[1].mode & 0o111, 0o111, "executable bit must survive");
@@ -224,8 +274,36 @@ mod tests {
         fs::write(d.join(".hankignore"), "# build output\nout\n").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink("/etc/passwd", d.join("link")).unwrap();
-        let names: Vec<String> = scan(&d, &[], &Limits::project()).unwrap().into_iter().map(|e| e.path).collect();
+        let names: Vec<String> = scan(&d, &ScanOpts::default(), &Limits::project()).unwrap().into_iter().map(|e| e.path).collect();
         assert_eq!(names, [".hankignore", "keep.rs"]);
+    }
+    #[test]
+    fn size_cap_and_include_choose_files() {
+        let d = tmp("sel");
+        fs::create_dir_all(d.join("scripts")).unwrap();
+        fs::create_dir_all(d.join("docs")).unwrap();
+        fs::write(d.join("scripts/a.sh"), "x").unwrap();
+        fs::write(d.join("docs/big.png"), vec![0u8; 5000]).unwrap();
+        fs::write(d.join("docs/note.md"), "n").unwrap();
+        fs::write(d.join("top.txt"), "t").unwrap();
+        let names = |o: &ScanOpts| scan(&d, o, &Limits::project()).unwrap().into_iter().map(|e| e.path).collect::<Vec<_>>();
+        assert_eq!(names(&ScanOpts { skip_over: Some(1000), ..Default::default() }), ["docs/note.md", "scripts/a.sh", "top.txt"], "big files are skipped, not an error");
+        assert_eq!(names(&ScanOpts { include: vec!["scripts".into(), "top.txt".into()], ..Default::default() }), ["scripts/a.sh", "top.txt"]);
+        assert_eq!(names(&ScanOpts { include: vec!["scr".into()], ..Default::default() }), Vec::<String>::new(), "include matches whole path parts only");
+    }
+    #[test]
+    fn git_ignored_files_are_not_synced() {
+        let d = tmp("git");
+        let run = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&d).args(args).output().map(|o| o.status.success()).unwrap_or(false);
+        if !run(&["init", "-q"]) {
+            return; // no git on this machine: the walking fallback is covered elsewhere
+        }
+        fs::write(d.join(".gitignore"), "out/\n").unwrap();
+        fs::create_dir_all(d.join("out")).unwrap();
+        fs::write(d.join("out/build.bin"), "x").unwrap();
+        fs::write(d.join("src.rs"), "x").unwrap();
+        let names: Vec<String> = scan(&d, &ScanOpts::default(), &Limits::project()).unwrap().into_iter().map(|e| e.path).collect();
+        assert_eq!(names, [".gitignore", "src.rs"]);
     }
     #[test]
     fn hostile_bundles_are_refused() {
@@ -251,7 +329,7 @@ mod tests {
         fs::create_dir_all(src.join("d")).unwrap();
         fs::write(src.join("d/f.txt"), "pwned").unwrap();
         std::os::unix::fs::symlink(&outside, dst.join("d")).unwrap();
-        let es = scan(&src, &[], &Limits::project()).unwrap();
+        let es = scan(&src, &ScanOpts::default(), &Limits::project()).unwrap();
         assert!(read_bundle(&write_bundle(&src, &es).unwrap(), &dst, &Limits::project()).is_err());
         assert!(!outside.join("f.txt").exists());
     }
@@ -259,9 +337,9 @@ mod tests {
     fn size_limits_apply_while_reading() {
         let (src, dst) = (tmp("lim-src"), tmp("lim-dst"));
         fs::write(src.join("a"), vec![0u8; 100]).unwrap();
-        let es = scan(&src, &[], &Limits::project()).unwrap();
+        let es = scan(&src, &ScanOpts::default(), &Limits::project()).unwrap();
         let tiny = Limits { max_file: 10, max_total: 1000, max_files: 10 };
         assert!(read_bundle(&write_bundle(&src, &es).unwrap(), &dst, &tiny).is_err());
-        assert!(scan(&src, &[], &tiny).is_err());
+        assert!(scan(&src, &ScanOpts::default(), &tiny).is_err());
     }
 }

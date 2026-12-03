@@ -38,6 +38,8 @@ export function resolveVmConfig(vm, env = process.env, home = homedir()) {
     hostnameHint: o.hostnameHint || 'soren',                       // preferred DHCP lease name when discovering
     bridge: o.bridge || 'bridge100',
     autoStart: o.autoStart !== false,                              // start the UTM guest when it's down
+    provider: o.provider || env.SOREN_VM_PROVIDER || ((o.tartName || env.SOREN_VM_TART) ? 'tart' : 'utm'),   // 'utm' | 'tart'
+    tartName: o.tartName || env.SOREN_VM_TART || 'soren',          // Tart VM name (tart list)
     utmName: o.utmName || env.SOREN_VM_UTM || '^(soren|macos)$',   // UTM VM name (regex, case-insensitive); the guest is called "macOS" in UTM
     bootTimeoutMs: o.bootTimeoutMs || 4 * 60_000,                  // start → SSH answering
     dismissDialogs: o.dismissDialogs !== false,   // press Allow on macOS permission prompts during a run (see watcherScript)
@@ -121,6 +123,55 @@ export function ensureHost(cfg) {
 
 const DEFAULT_UTMCTL = '/Applications/UTM.app/Contents/MacOS/utmctl';
 
+// ---- Tart provider --------------------------------------------------------------------------------
+// Same SSH contract as the UTM guest; only "find it / start it / get its IP" differs. `tart run` keeps
+// running for the life of the guest, so it is started detached and left running (like the UTM guest).
+
+// `tart list --format json` text → [{ name, running }]
+export function parseTartList(text) {
+  try {
+    return JSON.parse(text).map((v) => ({ name: v.Name, running: v.Running === true || v.State === 'running' }));
+  } catch { return []; }
+}
+
+const defaultTartStart = (bin, name) => {
+  const child = spawn(bin, ['run', '--no-graphics', name], { detached: true, stdio: 'ignore' });
+  child.unref();
+  return child;
+};
+
+export async function ensureTartGuest(cfg, { log, tart = 'tart', run = (c, a, t = 30_000) => spawnSync(c, a, { encoding: 'utf8', timeout: t }),
+  start = defaultTartStart, wait = sleep, now = Date.now, ensure = ensureHost } = {}) {
+  const first = ensure(cfg);
+  if (!first.error || cfg.autoStart === false) return first;
+
+  const listed = run(tart, ['list', '--format', 'json']);
+  if (listed.status !== 0) {
+    const why = listed.error?.code === 'ENOENT' ? 'tart is not installed (brew install cirruslabs/cli/tart)' : String(listed.stderr || listed.error || '').trim().split('\n')[0] || 'no output';
+    return { ...first, error: `${first.error} (auto-start skipped: tart list failed: ${why})` };
+  }
+  const vm = parseTartList(listed.stdout).find((v) => v.name === cfg.tartName);
+  if (!vm) return { ...first, error: `${first.error} (auto-start skipped: no Tart VM named "${cfg.tartName}"; see qa-vm/README.md, "Tart guest")` };
+
+  if (!vm.running) {
+    log?.(`QA VM ${vm.name} is stopped; starting it with tart`);
+    try { start(tart, vm.name); } catch (e) { return { ...first, error: `${first.error} (auto-start failed: ${e.message})` }; }
+  } else {
+    log?.(`QA VM ${vm.name} is running; waiting for SSH`);
+  }
+
+  const deadline = now() + cfg.bootTimeoutMs;
+  while (now() < deadline) {
+    await wait(5_000);
+    // `tart ip` is authoritative for a Tart guest; fall back to normal discovery if it has no answer yet
+    const ip = run(tart, ['ip', vm.name], 15_000);
+    const host = ip.status === 0 ? String(ip.stdout).trim() : '';
+    const r = ensure(host ? { ...cfg, host } : cfg);
+    if (!r.error) { log?.(`QA VM up: ${target(r.cfg)}`); return r; }
+  }
+  return { ...first, error: `${first.error} (started ${vm.name}, but SSH never answered within ${Math.round(cfg.bootTimeoutMs / 1000)}s)` };
+}
+
 // `utmctl list` text → [{ uuid, status, name }]
 export function parseUtmList(text) {
   const rows = [];
@@ -136,7 +187,11 @@ export function parseUtmList(text) {
 // refuses (Apple Events, -1743) outside a logged-in GUI session, in which case the original "unreachable"
 // message stands, with the reason appended. The guest is left running: other suites reuse it and an idle
 // macOS guest is cheap, whereas a cold boot costs ~1-2 minutes per suite.
-export async function ensureHostStartingVm(cfg, { log, utmctl = DEFAULT_UTMCTL, run = (c, a) => spawnSync(c, a, { encoding: 'utf8', timeout: 30_000 }),
+export async function ensureHostStartingVm(cfg, opts = {}) {
+  return cfg.provider === 'tart' ? ensureTartGuest(cfg, opts) : ensureUtmGuest(cfg, opts);
+}
+
+async function ensureUtmGuest(cfg, { log, utmctl = DEFAULT_UTMCTL, run = (c, a) => spawnSync(c, a, { encoding: 'utf8', timeout: 30_000 }),
   wait = sleep, now = Date.now, ensure = ensureHost } = {}) {
   const first = ensure(cfg);
   if (!first.error || cfg.autoStart === false) return first;
@@ -169,7 +224,7 @@ export async function ensureHostStartingVm(cfg, { log, utmctl = DEFAULT_UTMCTL, 
 
 export function unreachableMessage(cfg, tried) {
   return `QA VM unreachable (tried ${tried.length ? tried.join(', ') : 'no candidates on ' + cfg.bridge}; user ${cfg.user}, key ${cfg.key}). ` +
-    `Start the UTM "Soren" macOS VM and wait for the login screen to clear, or set SOREN_VM_HOST / SOREN_VM_USER / SOREN_VM_KEY. ` +
+    `Start the ${cfg.provider === 'tart' ? `Tart "${cfg.tartName}"` : 'UTM "Soren"'} macOS VM and wait for the login screen to clear, or set SOREN_VM_HOST / SOREN_VM_USER / SOREN_VM_KEY. ` +
     `Setup: _shared/qa-vm/README.md`;
 }
 

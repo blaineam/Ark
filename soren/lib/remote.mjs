@@ -4,14 +4,17 @@
 //
 //   remote: true
 //   remote: { labels: { os: 'linux' }, tools: ['cargo'], collect: ['target/nextest'], collectBack: true,
-//             exclude: ['build'], fallback: 'local' | 'fail', waitSecs: 1800 }
+//             exclude: ['build'], include: ['scripts', 'l10n'], maxFileKb: 1024,
+//             fallback: 'local' | 'fail', waitSecs: 1800 }
+// Only files git considers part of the project, and no single file over maxFileKb (default 1024), are
+// synced; `include` narrows that to the folders the suite really reads.
 //
 // A suite should only opt in when its command works on a Linux box: no Xcode, no absolute Mac paths.
 // If no node is reachable (or none has room before waitSecs), the suite runs locally unless
 // `fallback: 'fail'`. SOREN_NO_REMOTE=1 turns remote execution off everywhere.
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative } from 'node:path';
 import { hankBin } from './hank.mjs';
@@ -23,11 +26,28 @@ const KNOWN_TOOLS = new Set(['cargo', 'node', 'npm', 'python3', 'git', 'make', '
 export const INFRA = 74;
 export const BUSY = 75;
 
-export function remoteOptions(suite, env = process.env) {
+/// Which suites run remotely. A suite's own `remote:` wins (`false` forces local). Otherwise the
+/// per-user file ~/.soren/remote.json decides, so enabling a suite never means editing a project
+/// (and project names stay out of shared repositories):
+///   { "projects": { "Blip": { "l10n": true, "core": { "labels": { "os": "linux" } } } } }
+export function remoteOptions(suite, ctx = {}, env = process.env, home = homedir()) {
   if (env.SOREN_NO_REMOTE) return null;
-  const r = suite && suite.remote;
+  let r = suite && suite.remote;
+  if (r === undefined) r = userOverride(ctx.project, suite && suite.name, home);
   if (!r) return null;
   return r === true ? {} : r;
+}
+
+function userOverride(project, suiteName, home) {
+  if (!project || !suiteName) return undefined;
+  try {
+    const cfg = JSON.parse(readFileSync(join(home, '.soren', 'remote.json'), 'utf8'));
+    const want = slug(project);
+    for (const [name, suites] of Object.entries(cfg.projects || {})) {
+      if (slug(name) === want && suites && Object.hasOwn(suites, suiteName)) return suites[suiteName];
+    }
+  } catch { /* no file, or not valid JSON: nothing is remote */ }
+  return undefined;
 }
 
 export function clusterConfigured(home = homedir()) {
@@ -46,13 +66,15 @@ export function execArgs({ project, root, cwd, cmd, args = [], opts = {}, env = 
   for (const [k, v] of Object.entries(opts.labels || {})) a.push('--label', `${k}=${v}`);
   for (const c of opts.collect || []) a.push('--collect', c);
   for (const x of opts.exclude || []) a.push('--exclude', x);
+  for (const x of opts.include || []) a.push('--include', x);
+  if (opts.maxFileKb) a.push('--max-file-kb', String(opts.maxFileKb));
   for (const [k, v] of Object.entries(env)) a.push('--env', `${k}=${v}`);
   a.push('--out', outDir, '--', cmd, ...args);
   return a;
 }
 
 /// Same contract as `capture()` in runners.mjs: resolves { code, out }, plus `remoteNode` when it ran remotely.
-export function remoteCapture(cmd, args, { cwd }, ctx, suite, local, opts = remoteOptions(suite) || {}) {
+export function remoteCapture(cmd, args, { cwd }, ctx, suite, local, opts = remoteOptions(suite, ctx) || {}) {
   const fallback = () => { ctx.log?.('[remote] running locally instead'); return local(); };
   const bin = hankBin({}, ctx.env || process.env);
   const rel = relative(ctx.root, cwd);

@@ -226,6 +226,8 @@ pub struct ExecSpec {
     pub collect: Vec<String>,
     pub needs: String,
     pub excludes: Vec<String>,
+    pub include: Vec<String>,
+    pub max_file_kb: u64,
 }
 
 pub struct ExecResult {
@@ -251,7 +253,7 @@ fn post(n: &NodeCfg, path: &str, body: &[u8], timeout: Duration) -> Result<Value
 
 /// Sync the project and run the command on `n`. Result files are written under `out`.
 pub fn run_on(n: &NodeCfg, spec: &ExecSpec, out: &Path) -> Result<ExecResult> {
-    let entries = bundle::scan(&spec.root, &spec.excludes, &Limits::project())?;
+    let entries = bundle::scan(&spec.root, &bundle::ScanOpts { skip_over: Some(spec.max_file_kb * 1024), include: spec.include.clone(), excludes: spec.excludes.clone() }, &Limits::project())?;
     let plan = post(n, "/v1/sync/plan", json!({"project": spec.project, "entries": entries.iter().map(Entry::to_json).collect::<Vec<_>>()}).to_string().as_bytes(), Duration::from_secs(120))?;
     if plan["ok"] != true {
         return fail(plan["error"].as_str().unwrap_or("sync plan failed").to_string());

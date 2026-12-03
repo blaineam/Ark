@@ -160,3 +160,22 @@ App Store size; for full-resolution PNGs have the UI test attach `XCUIScreen.mai
 ## Not in scope here
 
 Flipping apps' `soren.config.mjs` to `vm: true`, and iOS suites (simulators already isolate those).
+
+## Tart guest (instead of UTM)
+
+Soren can use a [Tart](https://github.com/openai/tart) macOS guest instead of UTM. Everything after "find the guest,
+start it, get its IP" is identical (SSH, sync, `xcodebuild test-without-building`, coverage, the dialog watcher), so
+the guest must meet the same contract as above (user `soren`, key, passwordless sudo, Xcode, auto-login).
+
+```js
+vm: { tartName: 'soren' }          // or SOREN_VM_TART=soren; provider 'tart' is chosen automatically
+```
+
+Soren runs `tart list`, starts the guest detached with `tart run --no-graphics <name>` if it is stopped, takes its IP
+from `tart ip`, and waits for SSH. The guest is left running.
+
+Getting a guest: (a) clone a prebuilt image (`tart clone ghcr.io/cirruslabs/macos-tahoe-xcode:<xcode version> soren`:
+about 70 GB to download, macOS 26, user `admin`/`admin`; re-provision with `provision-guest.sh` and create the `soren`
+user), (b) build one from an IPSW (`tart create --from-ipsw latest soren`, then the GUI steps in "Building the guest
+from scratch"), or (c) convert the existing UTM guest's disk. A guest on an older macOS than your Xcode needs will not
+run tests built for the newer SDK: check `sw_vers` in the guest against your deployment targets first.
