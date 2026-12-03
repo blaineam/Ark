@@ -245,8 +245,7 @@ fn yes(prompt: &str) -> bool {
     matches!(ask(&format!("{prompt} [y/N] ")).to_lowercase().as_str(), "y" | "yes")
 }
 fn is_tty() -> bool {
-    // SAFETY: isatty only inspects a descriptor.
-    unsafe { libc::isatty(0) == 1 }
+    std::io::IsTerminal::is_terminal(&std::io::stdin())
 }
 
 /// Parse "1 3 android,chrome", "all" or "" against the item list.

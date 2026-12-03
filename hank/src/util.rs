@@ -156,6 +156,7 @@ mod tests {
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
     }
+    #[cfg(unix)]
     #[test]
     fn run_times_out() {
         assert!(run("sleep", &["5"], Duration::from_millis(200)).is_err());
@@ -185,5 +186,34 @@ mod png_tests {
         p.extend_from_slice(&2868u32.to_be_bytes());
         assert_eq!(png_dims(&p), Some((1320, 2868)));
         assert_eq!(png_dims(b"nope"), None);
+    }
+}
+
+/// Standard base64 decode (no padding required). None on invalid input.
+pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    let (mut buf, mut bits) = (0u32, 0u32);
+    for c in s.bytes().filter(|c| *c != b'=' && !c.is_ascii_whitespace()) {
+        let v = B64.iter().position(|b| *b == c)? as u32;
+        buf = buf << 6 | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+            buf &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod b64_tests {
+    use super::*;
+    #[test]
+    fn decode_round_trips() {
+        for s in [&b""[..], b"f", b"fo", b"foo", b"foobar", &[0u8, 255, 128, 7, 9][..]] {
+            assert_eq!(base64_decode(&base64(s)).unwrap(), s);
+        }
+        assert!(base64_decode("@@@").is_none());
     }
 }

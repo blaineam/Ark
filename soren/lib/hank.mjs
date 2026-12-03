@@ -26,6 +26,20 @@ export function configError(suite, root) {
   return null;
 }
 
+/// Arguments for the hank binary. `cluster: true` (or an object) sends the flow to whichever node in
+/// ~/.hank/cluster.json has room instead of running it on this machine:
+///   cluster: { needs: 'sim', labels: { os: 'macos' }, waitSecs: 1800 }
+export function buildArgs(suite, root, outDir) {
+  const flow = abs(root, suite.flow);
+  if (!suite.cluster) return ['run', flow, '--out', outDir];
+  const c = suite.cluster === true ? {} : suite.cluster;
+  const args = ['cluster', 'run', flow, '--out', outDir];
+  if (c.needs) args.push('--needs', String(c.needs));
+  for (const [k, v] of Object.entries(c.labels || {})) args.push('--label', `${k}=${v}`);
+  if (c.waitSecs) args.push('--wait', String(c.waitSecs));
+  return args;
+}
+
 export async function runHank(suite, ctx) {
   const t0 = Date.now();
   const done = (ok, summary, output = '') => ({ name: suite.name, ok, ms: Date.now() - t0, summary, output });
@@ -35,7 +49,7 @@ export async function runHank(suite, ctx) {
   if (!bin) return done(false, 'hank binary not found: build it with `cargo build --release` in _shared/hank, or set HANK_BIN');
   const outDir = abs(ctx.root, suite.out || join('soren-artifacts', String(suite.name).replace(/[^a-z0-9]+/gi, '-')));
   mkdirSync(outDir, { recursive: true });
-  const args = ['run', abs(ctx.root, suite.flow), '--out', outDir];
+  const args = buildArgs(suite, ctx.root, outDir);
   return new Promise((resolve) => {
     let out = '';
     const child = spawn(bin, args, { cwd: abs(ctx.root, suite.cwd), env: { ...process.env, ...(ctx.env || {}), ...(suite.env || {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -47,7 +61,9 @@ export async function runHank(suite, ctx) {
     child.on('close', (code) => {
       clearTimeout(timer);
       const steps = (out.match(/^(ok  |FAIL) /gm) || []).length;
-      resolve(done(code === 0, code === 0 ? `${steps} step(s) ok` : `exit ${code}`, out));
+      const node = (out.match(/^node: (\S+)/m) || [])[1];
+      const where = node ? ` on ${node}` : '';
+      resolve(done(code === 0, code === 0 ? `${steps} step(s) ok${where}` : code === 75 ? `no capacity${where || ' (cluster busy)'}` : `exit ${code}${where}`, out));
     });
   });
 }

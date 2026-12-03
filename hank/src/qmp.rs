@@ -3,8 +3,8 @@
 
 use crate::util::{fail, Result};
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
@@ -15,16 +15,34 @@ fn key_ms() -> u64 {
 }
 
 pub struct Qmp {
-    r: BufReader<UnixStream>,
-    w: UnixStream,
+    r: BufReader<Box<dyn Read + Send>>,
+    w: Box<dyn Write + Send>,
 }
 
 impl Qmp {
-    pub fn connect(path: &Path) -> Result<Qmp> {
-        let s = UnixStream::connect(path).map_err(|e| crate::util::Error::Msg(format!("QMP socket {}: {e} (is the VM running?)", path.display())))?;
-        s.set_read_timeout(Some(Duration::from_secs(60)))?;
-        let w = s.try_clone()?;
-        let mut q = Qmp { r: BufReader::new(s), w };
+    /// `spec` is `unix:/path/to/qmp.sock` or `tcp:127.0.0.1:PORT` (what Hank recorded at boot).
+    pub fn connect(spec: &str) -> Result<Qmp> {
+        let bad = |e: std::io::Error| crate::util::Error::Msg(format!("QMP {spec}: {e} (is the VM running?)"));
+        let (r, w): (Box<dyn Read + Send>, Box<dyn Write + Send>) = if let Some(addr) = spec.strip_prefix("tcp:") {
+            let s = TcpStream::connect(addr).map_err(bad)?;
+            s.set_read_timeout(Some(Duration::from_secs(60)))?;
+            (Box::new(s.try_clone()?), Box::new(s))
+        } else if let Some(path) = spec.strip_prefix("unix:") {
+            #[cfg(unix)]
+            {
+                let s = std::os::unix::net::UnixStream::connect(Path::new(path)).map_err(bad)?;
+                s.set_read_timeout(Some(Duration::from_secs(60)))?;
+                (Box::new(s.try_clone()?), Box::new(s))
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = path;
+                return fail("unix sockets are not available on this host");
+            }
+        } else {
+            return fail(format!("bad QMP address `{spec}`"));
+        };
+        let mut q = Qmp { r: BufReader::new(r), w };
         let mut greeting = String::new();
         q.r.read_line(&mut greeting)?;
         q.cmd("qmp_capabilities", json!({}))?;

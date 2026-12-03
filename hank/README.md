@@ -99,6 +99,46 @@ Each target gets store-clean prep first (9:41 clock, full battery, optional `app
 supports it. Point `SCREENSHOTS_DIR` in an app's `.local-screenshots.conf` at `--out` and use each `key` as a
 `rawKey` to feed `monkr render` unchanged.
 
+### Cluster
+
+Run Hank on every machine you want to use (macOS, Linux and Windows nodes all work), then drive them as one.
+
+```sh
+# on each machine
+hank node --listen 100.64.0.5:7878 --label gpu=nvidia   # your Tailscale/WireGuard address; prints nothing secret
+hank node token                                          # the bearer token this node requires
+
+# on the machine you work from
+echo <token> | hank cluster add mac-mini http://100.64.0.5:7878
+hank cluster status                                      # os/arch, load, free slots, arms per node
+hank boot mac-mini/sim:<UDID>                            # any verb can address node/arm:id
+hank cluster run qa/login.flow.json --needs sim --label os=macos --out artifacts
+hank cluster batch jobs.json --jobs 8                    # queue many flows, spread by free capacity
+```
+
+`cluster run` picks the node with the most free capacity that matches your `--needs` class and `--label`s,
+waits (queues) when everything is busy, runs the flow there, and copies its screenshots and files back.
+A node holds a slot of the needed class for the whole flow, so work spreads across nodes and never
+overbooks one. `cluster run` exits 75 when no node had room within `--wait`.
+
+**Security.** A node runs Hank verbs for anyone holding its token, so it listens on loopback by default
+and refuses `0.0.0.0` unless you pass `--any-interface`. Put it on a private network (Tailscale or
+WireGuard); there is no TLS in Hank itself, the network is the encryption. Tokens are 256-bit, compared in
+constant time, stored `0600`; wrong tokens are slowed down. A node only exposes Hank's verbs (no arbitrary
+shell), and one node never proxies to another. `~/.hank/cluster.json` holds the tokens: keep it private.
+
+`scripts/cluster-smoke.sh` starts two isolated nodes and proves all of this (`--with-vm` adds strict VM
+queueing). It runs in CI.
+
+### CI and runners
+
+- **GitHub Action:** `uses: <owner>/ark/hank/action@main` with `platforms:` (installed through `hank setup`) and
+  `run:` (any Hank command). It builds Hank from source on the runner.
+- **Ephemeral self-hosted runner:** `hank runner --repo owner/name --plan`, then `--yes`. It refuses public
+  repositories (a stranger's pull request could run code on your machine), takes one job, then removes itself.
+  Needs `gh` logged in.
+- The workflow `.github/workflows/hank.yml` builds, lints and tests Hank on Linux, macOS and Windows.
+
 ### MCP
 
 `{"command": "/path/to/hank", "args": ["mcp"]}`. Every verb is a tool named `hank_<verb>`, including the read-only

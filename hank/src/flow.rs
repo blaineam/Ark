@@ -37,9 +37,16 @@ fn poll_text(h: &Hank, device: &str, text: &str, present: bool, timeout: Duratio
     }
 }
 
+/// A flow gets its own browser session so flows running at the same time never share page state.
+fn isolate(dev: &str, tag: &str) -> String {
+    if dev.starts_with("web:") && !dev.contains('@') { format!("{dev}@{tag}") } else { dev.to_string() }
+}
+
 pub fn run(h: &Hank, flow: &Value, out_dir: &Path) -> Result<Outcome> {
     std::fs::create_dir_all(out_dir)?;
-    let default_dev = flow["device"].as_str().unwrap_or("").to_string();
+    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let tag = format!("f{}-{}", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let default_dev = isolate(flow["device"].as_str().unwrap_or(""), &tag);
     let mut results = Vec::new();
     let mut ok = true;
     for (i, step) in flow["steps"].as_array().unwrap().iter().enumerate() {
@@ -47,6 +54,8 @@ pub fn run(h: &Hank, flow: &Value, out_dir: &Path) -> Result<Outcome> {
         let mut args = step.clone();
         if args["device"].is_null() && !default_dev.is_empty() {
             args["device"] = json!(default_dev);
+        } else if let Some(d) = args["device"].as_str() {
+            args["device"] = json!(isolate(d, &tag));
         }
         let device = args["device"].as_str().unwrap_or("").to_string();
         let t0 = Instant::now();
@@ -88,6 +97,12 @@ pub fn run(h: &Hank, flow: &Value, out_dir: &Path) -> Result<Outcome> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn web_devices_get_a_private_session() {
+        assert_eq!(isolate("web:chrome", "t1"), "web:chrome@t1");
+        assert_eq!(isolate("web:chrome@mine", "t1"), "web:chrome@mine");
+        assert_eq!(isolate("sim:ABC", "t1"), "sim:ABC");
+    }
     #[test]
     fn needs_steps() {
         assert!(parse("{}").is_err());

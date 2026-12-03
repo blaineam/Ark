@@ -17,6 +17,9 @@ const HELP: &str = "hank: drive devices, simulators, emulators and browsers (Sor
                                                           install launch terminate open_url logs prepare_shots
   hank run <flow.json> [--out dir] [--json]               replay a flow; exit 1 on the first failed step
   hank shots <scenes.json> [--out dir]                    capture store screenshots (Monkr layout + manifest)
+  hank node [--listen ip:port] [--name n] [--label k=v]    serve this machine to a cluster (`hank node token` prints its token)
+  hank cluster add|remove|status|devices|pick|run|batch    use several machines: `hank cluster run flow.json --needs sim`
+  hank runner --repo owner/name [--plan | --yes]           become an ephemeral GitHub Actions runner (private repos only)
   hank lease <class> [--wait secs] -- <cmd...>            run a command inside a capacity slot (builds, sims)
   hank mcp                                                MCP server on stdio for LLM agents
 
@@ -52,6 +55,9 @@ fn main() -> ExitCode {
         "setup" => hank::setup::setup(&argv[1..]),
         "run" => run_flow(&argv[1..]),
         "shots" => shots_cmd(&argv[1..]),
+        "runner" => hank::runner::runner_cmd(&argv[1..]),
+        "node" => hank::cluster_cli::node_cmd(&argv[1..]),
+        "cluster" => hank::cluster_cli::cluster_cmd(&argv[1..]),
         "lease" => lease(&argv[1..]),
         verb => verb_cmd(verb, &argv[1..]),
     }

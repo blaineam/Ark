@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configError, hankBin, runHank } from '../lib/hank.mjs';
+import { buildArgs, configError, hankBin, runHank } from '../lib/hank.mjs';
 import { RUNNERS } from '../lib/runners.mjs';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'soren-hank-'));
@@ -34,4 +34,21 @@ test('an explicit missing binary is a clear failure, not a fallback', async () =
   const r = await runHank({ name: 't', flow: 'ok.json', bin: join(d, 'nope') }, { root: d, log() {} });
   assert.equal(r.ok, false);
   assert.match(r.summary, /not found/);
+});
+
+test('cluster suites build `hank cluster run` arguments', () => {
+  assert.deepEqual(buildArgs({ flow: 'f.json' }, '/r', '/o'), ['run', '/r/f.json', '--out', '/o']);
+  assert.deepEqual(
+    buildArgs({ flow: 'f.json', cluster: { needs: 'sim', labels: { os: 'macos' }, waitSecs: 60 } }, '/r', '/o'),
+    ['cluster', 'run', '/r/f.json', '--out', '/o', '--needs', 'sim', '--label', 'os=macos', '--wait', '60']);
+  assert.deepEqual(buildArgs({ flow: 'f.json', cluster: true }, '/r', '/o'), ['cluster', 'run', '/r/f.json', '--out', '/o']);
+});
+test('exit 75 reads as no capacity, not a failure of the app', async () => {
+  const d = dir();
+  writeFileSync(join(d, 'ok.json'), '{"steps":[]}');
+  const bin = join(d, 'busy.sh');
+  writeFileSync(bin, '#!/bin/sh\necho "hank cluster run: busy" >&2\nexit 75\n', { mode: 0o755 });
+  const r = await runHank({ name: 't', flow: 'ok.json', bin, cluster: true }, { root: d, log() {} });
+  assert.equal(r.ok, false);
+  assert.match(r.summary, /no capacity/);
 });

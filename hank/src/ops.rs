@@ -47,7 +47,7 @@ pub const VERBS: &[Verb] = &[
     Verb { name: "terminate", desc: "Stop an app by bundle id or package name.", args: &[DEV, ("app", "string", true)] },
     Verb { name: "open_url", desc: "Open a URL (deep link or web page).", args: &[DEV, ("url", "string", true)] },
     Verb { name: "logs", desc: "Recent device logs (last N lines, default 200).", args: &[DEV, ("lines", "integer", false)] },
-    Verb { name: "vm_create", desc: "Define a guest VM: os=linux|windows|macos, optional image, cpus, mem_mb, width, height, ephemeral=true|false (default true: boots a throwaway overlay), desktop=xfce (Linux: installs a desktop on first boot so screenshots show a real GUI; implies a persistent disk).", args: &[("name", "string", true), ("os", "string", true), ("image", "string", false), ("cpus", "integer", false), ("mem_mb", "integer", false), ("width", "integer", false), ("height", "integer", false), ("ephemeral", "string", false), ("desktop", "string", false), ("disk_gb", "integer", false)] },
+    Verb { name: "vm_create", desc: "Define a guest VM: os=linux|windows|macos, optional image, cpus, mem_mb, width, height, ephemeral=true|false (default true: boots a throwaway overlay), desktop=xfce (Linux: installs a desktop on first boot so screenshots show a real GUI; implies a persistent disk).", args: &[("name", "string", true), ("os", "string", true), ("image", "string", false), ("cpus", "integer", false), ("mem_mb", "integer", false), ("width", "integer", false), ("height", "integer", false), ("ephemeral", "string", false), ("desktop", "string", false), ("disk_gb", "integer", false), ("node", "string", false)] },
     Verb { name: "exec", desc: "Run a shell command inside a guest VM and return its output.", args: &[DEV, ("command", "string", true)] },
     Verb { name: "push", desc: "Copy a host file or folder into a guest VM.", args: &[DEV, ("from", "string", true), ("to", "string", true)] },
     Verb { name: "pull", desc: "Copy a file or folder out of a guest VM to the host.", args: &[DEV, ("from", "string", true), ("to", "string", true)] },
@@ -59,11 +59,17 @@ pub const VERBS: &[Verb] = &[
 pub struct Hank {
     pub arms: Vec<Box<dyn Arm>>,
     pub sched: Sched,
+    pub cluster: Vec<crate::cluster::NodeCfg>,
 }
 
 impl Hank {
     pub fn new() -> Self {
-        Hank { arms: arms::all(), sched: Sched::load() }
+        Hank { arms: arms::all(), sched: Sched::load(), cluster: crate::cluster::load_nodes() }
+    }
+
+    /// This machine only. A node serves this so one node can never proxy to another.
+    pub fn local() -> Self {
+        Hank { arms: arms::all(), sched: Sched::load(), cluster: Vec::new() }
     }
 
     fn resolve(&self, addr: &str) -> Result<(&dyn Arm, String)> {
@@ -72,7 +78,36 @@ impl Hank {
         Ok((a.as_ref(), id.to_string()))
     }
 
+    /// `node/arm:id` addresses a device on another machine.
+    fn split_node<'a>(&self, dev: &'a str) -> Option<(&'a str, &'a str)> {
+        let (slash, colon) = (dev.find('/')?, dev.find(':').unwrap_or(usize::MAX));
+        (slash < colon).then(|| (&dev[..slash], &dev[slash + 1..]))
+    }
+
+    fn node(&self, name: &str) -> Result<&crate::cluster::NodeCfg> {
+        self.cluster.iter().find(|n| n.name == name).ok_or_else(|| Error::Msg(format!("no node `{name}` in ~/.hank/cluster.json (hank cluster status)")))
+    }
+
+    fn forward(&self, node: &str, verb: &str, a: &Value) -> Result<Reply> {
+        let n = self.node(node)?;
+        let mut r = crate::cluster::call_verb(n, verb, a)?;
+        if verb == "boot" || verb == "vm_create" {
+            r.text = format!("{node}/{}", r.text); // keep addressing the same machine afterwards
+        }
+        Ok(r)
+    }
+
     pub fn exec(&self, verb: &str, a: &Value) -> Result<Reply> {
+        if let Some(node) = a["node"].as_str().filter(|_| verb == "vm_create") {
+            let mut args = a.clone();
+            args.as_object_mut().map(|m| m.remove("node"));
+            return self.forward(node, verb, &args);
+        }
+        if let Some((node, rest)) = a["device"].as_str().and_then(|d| self.split_node(d)) {
+            let mut args = a.clone();
+            args["device"] = Value::from(rest);
+            return self.forward(node, verb, &args);
+        }
         let s = |k: &str| -> Result<String> { a[k].as_str().map(str::to_string).ok_or_else(|| Error::Msg(format!("`{verb}` needs `{k}`"))) };
         let n = |k: &str| -> Result<i64> { a[k].as_i64().ok_or_else(|| Error::Msg(format!("`{verb}` needs integer `{k}`"))) };
         match verb {

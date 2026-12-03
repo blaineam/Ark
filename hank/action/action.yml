@@ -1,0 +1,31 @@
+name: Hank
+description: Build Hank, optionally install the platforms you need, and run a Hank command (flows, store screenshots, cluster jobs).
+inputs:
+  platforms:
+    description: "Comma-separated platform ids for `hank setup` (see `hank doctor`), e.g. android,chrome,guest-linux. Empty skips setup."
+    default: ""
+  run:
+    description: "Hank arguments to run, e.g. `run qa/login.flow.json --out artifacts` or `shots scenes.json --out shots`. Empty skips."
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Build Hank
+      shell: bash
+      run: |
+        cargo build --release --manifest-path "$GITHUB_ACTION_PATH/../Cargo.toml"
+        echo "$(cd "$GITHUB_ACTION_PATH/.." && pwd)/target/release" >> "$GITHUB_PATH"
+    - name: Set up platforms
+      if: inputs.platforms != ''
+      shell: bash
+      env:
+        HANK_PLATFORMS: ${{ inputs.platforms }}
+      run: hank setup --platforms "$HANK_PLATFORMS" --yes
+    - name: Run Hank
+      if: inputs.run != ''
+      shell: bash
+      env:
+        HANK_ARGS: ${{ inputs.run }}
+      run: |
+        # shellcheck disable=SC2086  # the workflow author's own argument list, split on purpose
+        hank $HANK_ARGS

@@ -239,3 +239,7 @@ Hank queues device use itself, so many suites can run without overloading the ho
 ```
 
 The suite fails on the first failed step; screenshots saved by the flow land in `out`.
+
+Set `cluster: true` (or `{ needs: 'sim', labels: { os: 'macos' }, waitSecs: 1800 }`) to run the flow on whichever
+Hank cluster node has room instead of this machine; the suite reports which node ran it, and reads "no capacity"
+(not a failure of the app) when every node was busy.

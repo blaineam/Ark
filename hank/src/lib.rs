@@ -1,11 +1,16 @@
 pub mod arm;
 pub mod arms;
+pub mod cluster;
+pub mod cluster_cli;
 pub mod flow;
+pub mod http;
 pub mod mcp;
 pub mod ops;
 pub mod qmp;
+pub mod runner;
 pub mod sched;
 pub mod setup;
 pub mod shots;
+pub mod sys;
 pub mod vm;
 pub mod util;

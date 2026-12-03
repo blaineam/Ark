@@ -30,18 +30,8 @@ pub fn default_capacity() -> HashMap<String, usize> {
     [("sim", 2), ("emu", 1), ("web", 4), ("vm", 1), ("boot", 1), ("build", 1)].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
 
-fn alive(pid: i32) -> bool {
-    // SAFETY: signal 0 only probes for existence.
-    let r = unsafe { libc::kill(pid, 0) };
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-pub fn load1() -> f64 {
-    let mut a = [0f64; 3];
-    // SAFETY: a has room for 3 samples.
-    let n = unsafe { libc::getloadavg(a.as_mut_ptr(), 3) };
-    if n < 1 { 0.0 } else { a[0] }
-}
+use crate::sys::pid_alive as alive;
+pub use crate::sys::load1;
 
 impl Sched {
     pub fn with_dir(dir: PathBuf) -> Self {
@@ -118,6 +108,12 @@ impl Sched {
             }
             thread::sleep(Duration::from_millis(250));
         }
+    }
+
+    /// Live slot holders of a class.
+    pub fn used(&self, class: &str) -> usize {
+        let Ok(rd) = fs::read_dir(self.dir.join(class)) else { return 0 };
+        rd.flatten().filter(|e| fs::read_to_string(e.path()).ok().and_then(|t| t.lines().next().and_then(|l| l.trim().parse::<i32>().ok())).map(alive).unwrap_or(false)).count()
     }
 
     pub fn holders_of(&self, class: &str) -> String {

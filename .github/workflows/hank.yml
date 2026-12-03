@@ -1,0 +1,34 @@
+name: Hank
+on:
+  push:
+    branches: [main]
+    paths: ["hank/**", ".github/workflows/hank.yml"]
+  pull_request:
+    paths: ["hank/**", ".github/workflows/hank.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: hank-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: hank
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+      - name: Cluster smoke (two nodes, auth, spreading, remote flows)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./scripts/cluster-smoke.sh target/release/hank

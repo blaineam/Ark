@@ -12,7 +12,6 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -86,11 +85,7 @@ fn run_state(name: &str) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(dir(name).join("run.json")).ok()?).ok()
 }
 
-fn pid_alive(pid: i32) -> bool {
-    // SAFETY: signal 0 only probes.
-    let r = unsafe { libc::kill(pid, 0) };
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
+use crate::sys::{detach, kill_pid, pid_alive};
 
 fn running(d: &Def) -> bool {
     if d.backend == "tart" {
@@ -142,7 +137,7 @@ fn free_port() -> Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
 }
 
-pub fn qemu_args(d: &Def, disk: &Path, run_dir: &Path, ssh_port: u16, cloud_port: Option<u16>, window: bool) -> Vec<String> {
+pub fn qemu_args(d: &Def, disk: &Path, run_dir: &Path, ssh_port: u16, cloud_port: Option<u16>, window: bool, qmp_listen: &str) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
     let mut push = |xs: &[&str]| a.extend(xs.iter().map(|x| x.to_string()));
     if arm64() {
@@ -158,13 +153,13 @@ pub fn qemu_args(d: &Def, disk: &Path, run_dir: &Path, ssh_port: u16, cloud_port
     a.extend(["-device".into(), gpu, "-device".into(), "qemu-xhci".into(), "-device".into(), "usb-kbd".into(), "-device".into(), "usb-tablet".into()]);
     a.extend(["-drive".into(), format!("file={},if=none,id=d0,format=qcow2,discard=unmap", disk.display()), "-device".into(), "virtio-blk-pci,drive=d0".into()]);
     a.extend(["-netdev".into(), format!("user,id=n0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22"), "-device".into(), "virtio-net-pci,netdev=n0".into()]);
-    a.extend(["-qmp".into(), format!("unix:{},server,nowait", run_dir.join("qmp.sock").display())]);
+    a.extend(["-qmp".into(), qmp_listen.to_string()]);
     a.extend(["-serial".into(), format!("file:{}", run_dir.join("console.log").display())]);
     a.extend(["-pidfile".into(), run_dir.join("qemu.pid").to_string_lossy().into_owned()]);
     if let Some(p) = cloud_port {
         a.extend(["-smbios".into(), format!("type=1,serial=ds=nocloud;s=http://10.0.2.2:{p}/")]);
     }
-    if d.os == "windows" && which("swtpm").is_some() {
+    if d.os == "windows" && cfg!(unix) && which("swtpm").is_some() {
         a.extend(["-chardev".into(), format!("socket,id=chrtpm,path={}", run_dir.join("swtpm.sock").display()), "-tpmdev".into(), "emulator,id=tpm0,chardev=chrtpm".into(), "-device".into(), if arm64() { "tpm-tis-device,tpmdev=tpm0".into() } else { "tpm-crb,tpmdev=tpm0".into() }]);
     }
     if window {
@@ -172,8 +167,22 @@ pub fn qemu_args(d: &Def, disk: &Path, run_dir: &Path, ssh_port: u16, cloud_port
     } else {
         a.extend(["-display".into(), "none".into()]);
     }
-    a.extend(["-daemonize".into()]);
+    if cfg!(unix) {
+        a.extend(["-daemonize".into()]); // Windows hosts have no -daemonize; boot_qemu spawns detached instead
+    }
     a
+}
+
+/// (what QEMU listens on, what Hank connects to). Unix sockets live in the private run dir; Windows
+/// has none, so it falls back to a loopback port.
+fn qmp_endpoints(run_dir: &Path) -> Result<(String, String)> {
+    if cfg!(unix) {
+        let p = run_dir.join("qmp.sock");
+        Ok((format!("unix:{},server,nowait", p.display()), format!("unix:{}", p.display())))
+    } else {
+        let port = free_port()?;
+        Ok((format!("tcp:127.0.0.1:{port},server=on,wait=off"), format!("tcp:127.0.0.1:{port}")))
+    }
 }
 
 pub fn cloud_user_data(user: &str, pubkey: &str, desktop: &str) -> String {
@@ -250,7 +259,12 @@ fn qmp_of(d: &Def) -> Result<Qmp> {
     if d.backend != "qemu" {
         return Err(Error::Unsupported(format!("`{}` is a {} guest; screen and input control needs the qemu backend", d.name, d.backend)));
     }
-    Qmp::connect(&dir(&d.name).join("run").join("qmp.sock"))
+    qmp_connect(&d.name)
+}
+
+fn qmp_connect(name: &str) -> Result<Qmp> {
+    let spec = run_state(name).and_then(|s| s["qmp"].as_str().map(str::to_string)).ok_or_else(|| Error::Msg(format!("`{name}` is not running")))?;
+    Qmp::connect(&spec)
 }
 
 fn qimg_format(path: &str) -> Result<String> {
@@ -289,22 +303,36 @@ fn boot_qemu(d: &Def, window: bool, reuse: bool) -> Result<()> {
     } else {
         None
     };
-    if d.os == "windows" && which("swtpm").is_some() {
+    if d.os == "windows" && cfg!(unix) && which("swtpm").is_some() {
         let sdir = vdir.join("tpm");
         fs::create_dir_all(&sdir)?;
         run_ok("swtpm", &["socket", "--tpmstate", &format!("dir={}", sdir.display()), "--ctrl", &format!("type=unixio,path={}", rdir.join("swtpm.sock").display()), "--tpm2", "--daemon"], T)?;
     }
-    let args = qemu_args(d, &overlay, &rdir, ssh_port, cloud_port, window);
+    let (qmp_listen, qmp_connect_spec) = qmp_endpoints(&rdir)?;
+    let args = qemu_args(d, &overlay, &rdir, ssh_port, cloud_port, window, &qmp_listen);
     let mut cmd = Command::new(qemu_bin());
     cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    cmd.process_group(0);
-    let out = cmd.output().map_err(|e| Error::Msg(format!("cannot start QEMU: {e}")))?;
-    if !out.status.success() {
-        stop.store(true, Ordering::Relaxed);
-        return fail(format!("QEMU failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    detach(&mut cmd);
+    if cfg!(unix) {
+        // -daemonize: the launcher exits once the VM is up, so its exit status is the result.
+        let out = cmd.output().map_err(|e| Error::Msg(format!("cannot start QEMU: {e}")))?;
+        if !out.status.success() {
+            stop.store(true, Ordering::Relaxed);
+            return fail(format!("QEMU failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+    } else {
+        cmd.spawn().map_err(|e| Error::Msg(format!("cannot start QEMU: {e}")))?;
+        let t0 = Instant::now();
+        while !rdir.join("qemu.pid").is_file() {
+            if t0.elapsed() > Duration::from_secs(30) {
+                stop.store(true, Ordering::Relaxed);
+                return fail("QEMU did not start (no pid file after 30 s)");
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
     }
     let pid: i64 = fs::read_to_string(rdir.join("qemu.pid")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
-    fs::write(vdir.join("run.json"), json!({"pid": pid, "ssh_port": ssh_port}).to_string())?;
+    fs::write(vdir.join("run.json"), json!({"pid": pid, "ssh_port": ssh_port, "qmp": qmp_connect_spec}).to_string())?;
     if d.os != "linux" {
         stop.store(true, Ordering::Relaxed);
         return Ok(()); // no SSH contract for Windows guests; drive them by screen, or exec once OpenSSH is on
@@ -367,7 +395,7 @@ fn finish_desktop_install(d: &Def, ssh_probe: &[&str]) -> Result<()> {
 
 fn shutdown_qemu(d: &Def, keep_disk: bool) -> Result<()> {
     let pid = run_state(&d.name).and_then(|s| s["pid"].as_i64()).unwrap_or(0) as i32;
-    if let Ok(mut q) = Qmp::connect(&dir(&d.name).join("run").join("qmp.sock")) {
+    if let Ok(mut q) = qmp_connect(&d.name) {
         let _ = q.cmd("system_powerdown", json!({}));
         let t0 = Instant::now();
         while pid > 0 && pid_alive(pid) && t0.elapsed() < Duration::from_secs(25) {
@@ -379,8 +407,7 @@ fn shutdown_qemu(d: &Def, keep_disk: bool) -> Result<()> {
         }
     }
     if pid > 0 && pid_alive(pid) {
-        // SAFETY: last resort for a QEMU we started and that ignored both requests.
-        unsafe { libc::kill(pid, libc::SIGKILL) };
+        kill_pid(pid); // last resort for a QEMU we started that ignored both requests
     }
     let _ = fs::remove_file(dir(&d.name).join("run.json"));
     if d.ephemeral && !keep_disk {
@@ -407,7 +434,7 @@ fn boot_tart(d: &Def) -> Result<()> {
     fs::write(dir(&d.name).join("run.json"), json!({"tart_vm": vm}).to_string())?;
     let mut cmd = Command::new("tart");
     cmd.args(["run", "--no-graphics", &vm]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    cmd.process_group(0);
+    detach(&mut cmd);
     cmd.spawn().map_err(|e| Error::Msg(format!("cannot start tart: {e}")))?;
     run_ok("tart", &["ip", &vm, "--wait", "240"], Duration::from_secs(260))?;
     // the guest agent answers `tart exec` once the OS is up
@@ -627,13 +654,14 @@ mod tests {
     }
     #[test]
     fn qemu_args_wire_ssh_qmp_and_cloud_init() {
-        let a = qemu_args(&def("linux"), Path::new("/d/disk.qcow2"), Path::new("/r"), 2222, Some(8080), false).join(" ");
+        let a = qemu_args(&def("linux"), Path::new("/d/disk.qcow2"), Path::new("/r"), 2222, Some(8080), false, "unix:/r/qmp.sock,server,nowait").join(" ");
         assert!(a.contains("hostfwd=tcp:127.0.0.1:2222-:22"));
         assert!(a.contains("unix:/r/qmp.sock,server,nowait"));
         assert!(a.contains("ds=nocloud;s=http://10.0.2.2:8080/"));
-        assert!(a.contains("-display none") && a.ends_with("-daemonize"));
+        assert!(a.contains("-display none") && (a.ends_with("-daemonize") || !cfg!(unix)));
+        #[cfg(unix)]
         assert!(a.contains("file:/r/console.log"));
-        let w = qemu_args(&def("linux"), Path::new("/d"), Path::new("/r"), 1, None, true).join(" ");
+        let w = qemu_args(&def("linux"), Path::new("/d"), Path::new("/r"), 1, None, true, "unix:/r/qmp.sock,server,nowait").join(" ");
         assert!(!w.contains("nocloud") && !w.contains("-display none"));
     }
     #[test]
