@@ -111,7 +111,7 @@ same path in the guest, sets the guest display, relaunches the app per scene in 
 
 **Display size.** The guest's native mode is 1920x1200 points @2x = 3840x2400 px, which App Store Connect rejects.
 The guest offers **1280x800 @2x = 2560x1600 px (accepted)**; `capture-screenshots.sh` sets that by default
-(`qa-vm/vmres.swift`, compiled in the guest; session-scoped, no UTM change needed) and restores the previous mode afterwards (also on failure/Ctrl-C), and fails if a PNG's pixel size is not 2x the point size (`--expect WxH` overrides). 1440x900 is NOT
+(`hank/guest/macos/vmres.swift`, compiled in the guest; session-scoped, no UTM change needed) and restores the previous mode afterwards (also on failure/Ctrl-C), and fails if a PNG's pixel size is not 2x the point size (`--expect WxH` overrides). 1440x900 is NOT
 offered by the virtual display, so a 2880x1800 capture would need UTM to expose that mode (Display → "Dynamic Resolution",
 or a custom resolution in UTM's VM settings) — unnecessary, 2560x1600 is accepted.
 
@@ -123,7 +123,7 @@ both on, quit & reopen if asked. Also answer **Allow** to any one-time prompt su
 local networks". Then re-run; clone the golden image afterwards so the grant is part of it.
 
 **Clean frames (automatic, restored afterwards).** Before each scene the helper quits every other GUI app in the guest
-(Terminal, System Settings, …, via `qa-vm/vmprep.swift`), sets a solid wallpaper (`--wallpaper HEX`), auto-hides the Dock,
+(Terminal, System Settings, …, via `hank/guest/macos/vmprep.swift`), sets a solid wallpaper (`--wallpaper HEX`), auto-hides the Dock,
 hides desktop icons and desktop widgets, and on exit puts the previous wallpaper, Dock/Finder/WindowManager prefs and display
 mode back. Two modes: `--mode desktop` (default, whole 2560x1600 frame; the menu bar and its clock remain) and
 `--mode window` (one PNG per app window via `screencapture -l <id> -o`, no shadow). `--window-size WxH [--window-pos X,Y]`

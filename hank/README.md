@@ -193,6 +193,27 @@ serialise across processes and agent sessions. Defaults: `sim` 2, `emu` 1, `web`
 
 Binary lookup: `bin`, then `HANK_BIN`, then `_shared/hank/target/{release,debug}/hank`.
 
+## macOS guests (Tart)
+
+Hank drives Tart macOS guests over SSH, so plain images work (no Tart guest agent needed). The guest must
+trust an SSH key: `HANK_TART_KEY`, else `~/.ssh/soren_vm_ed25519`, else `~/.hank/id_ed25519`. Screen
+Recording must be granted once in the guest (System Settings → Privacy & Security).
+
+```bash
+hank vm_create --name mac --os macos --image my-golden-guest --width 1280 --height 800   # clones it per run
+hank shots examples/mac-guest.shots.json --out shots
+```
+
+`boot` clones the image (copy-on-write, discarded at `shutdown`), starts it headless and waits for SSH.
+`exec`, `push`, `pull`, `install` (syncs a `.app` to the same path), `launch` (`/path/App.app` or
+`"/path/App.app --args x y"`, or a bundle id), `terminate`, `open_url` and `screenshot` all work.
+`prepare_shots` sets the display to `width`×`height` points (so 2x pixels: 1280x800 gives the accepted
+2560x1600), hides the Dock, desktop icons and widgets, sets a solid wallpaper and optionally
+`appearance` light|dark; for a persistent guest `shutdown` puts everything back. Each `launch` quits
+other apps first and brings the app to the front, and a Screen Recording consent dialog is pressed
+automatically. Window-by-window captures and menu-bar popover hooks stay in `qa-vm/capture-screenshots.sh`
+(which finds the Tart guest from `~/.soren/vm.json`).
+
 ## Develop
 
 ```sh

@@ -1,0 +1,7 @@
+{
+  "targets": [{"key": "mac", "device": "vm:mac", "boot": true, "prepare": true}],
+  "scenes": [
+    {"name": "calculator", "steps": [{"do": "launch", "app": "/System/Applications/Calculator.app"}]},
+    {"name": "textedit", "steps": [{"do": "launch", "app": "/System/Applications/TextEdit.app"}]}
+  ]
+}

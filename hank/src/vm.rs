@@ -7,7 +7,7 @@
 use crate::arm::{Arm, Device};
 use crate::qmp::{parse_chord, Qmp};
 use crate::setup::image_dir;
-use crate::util::{fail, home, png_dims, run, run_ok, which, Error, Result};
+use crate::util::{fail, home, run, run_ok, which, Error, Result};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -417,6 +417,10 @@ fn shutdown_qemu(d: &Def, keep_disk: bool) -> Result<()> {
     Ok(())
 }
 
+fn state_exists(vm: &str) -> bool {
+    crate::tart::prepared(vm)
+}
+
 fn tart_vm(d: &Def) -> String {
     run_state(&d.name).and_then(|s| s["tart_vm"].as_str().map(str::to_string)).unwrap_or_else(|| d.base.clone())
 }
@@ -437,14 +441,8 @@ fn boot_tart(d: &Def) -> Result<()> {
     detach(&mut cmd);
     cmd.spawn().map_err(|e| Error::Msg(format!("cannot start tart: {e}")))?;
     run_ok("tart", &["ip", &vm, "--wait", "240"], Duration::from_secs(260))?;
-    // the guest agent answers `tart exec` once the OS is up
-    let t0 = Instant::now();
-    while run("tart", &["exec", &vm, "true"], Duration::from_secs(15)).map(|o| o.code != 0).unwrap_or(true) {
-        if t0.elapsed() > Duration::from_secs(240) {
-            return fail("macOS guest did not become ready (is the Tart guest agent in the image?)");
-        }
-        thread::sleep(Duration::from_secs(3));
-    }
+    // Plain macOS images have no Tart guest agent: wait for SSH with the guest's trusted key.
+    crate::tart::ready(&vm, &d.user, Duration::from_secs(300))?;
     Ok(())
 }
 
@@ -533,6 +531,9 @@ impl Arm for VmArm {
         let d = load(id)?;
         if d.backend == "tart" {
             let vm = tart_vm(&d);
+            if !d.ephemeral {
+                let _ = crate::tart::restore_shots(&vm, &d.user);
+            }
             let _ = run("tart", &["stop", &vm], Duration::from_secs(120));
             if d.ephemeral {
                 let _ = run("tart", &["delete", &vm], T);
@@ -545,13 +546,7 @@ impl Arm for VmArm {
     fn screenshot(&self, id: &str) -> Result<Vec<u8>> {
         let d = load(id)?;
         if d.backend == "tart" {
-            let vm = tart_vm(&d);
-            run_ok("tart", &["exec", &vm, "screencapture", "-x", "/tmp/hank.png"], T)?;
-            let o = run("tart", &["exec", &vm, "cat", "/tmp/hank.png"], T)?;
-            if o.code != 0 || png_dims(&o.stdout).is_none() {
-                return fail("macOS guest screencapture failed (the guest may need Screen Recording consent)");
-            }
-            return Ok(o.stdout);
+            return crate::tart::screenshot(&tart_vm(&d), &d.user);
         }
         let tmp = std::env::temp_dir().join(format!("hank-vm-{}-{}.png", std::process::id(), id));
         qmp_of(&d)?.screendump_png(&tmp)
@@ -575,7 +570,7 @@ impl Arm for VmArm {
     fn exec(&self, id: &str, cmd: &str) -> Result<String> {
         let d = load(id)?;
         if d.backend == "tart" {
-            return run_ok("tart", &["exec", &tart_vm(&d), "/bin/sh", "-c", cmd], Duration::from_secs(600));
+            return crate::tart::ssh(&tart_vm(&d), &d.user, cmd, Duration::from_secs(600));
         }
         if d.os != "linux" {
             return Err(Error::Unsupported("exec on a Windows guest needs OpenSSH inside it".into()));
@@ -584,15 +579,21 @@ impl Arm for VmArm {
     }
     fn push(&self, id: &str, from: &str, to: &str) -> Result<()> {
         let d = load(id)?;
+        if d.backend == "tart" {
+            return crate::tart::push(&tart_vm(&d), &d.user, from, to);
+        }
         if d.backend != "qemu" || d.os != "linux" {
-            return Err(Error::Unsupported("push is implemented for Linux guests (scp)".into()));
+            return Err(Error::Unsupported("push is implemented for Linux and macOS guests".into()));
         }
         scp(&d, from, to, true)
     }
     fn pull(&self, id: &str, from: &str, to: &str) -> Result<()> {
         let d = load(id)?;
+        if d.backend == "tart" {
+            return crate::tart::pull(&tart_vm(&d), &d.user, from, to);
+        }
         if d.backend != "qemu" || d.os != "linux" {
-            return Err(Error::Unsupported("pull is implemented for Linux guests (scp)".into()));
+            return Err(Error::Unsupported("pull is implemented for Linux and macOS guests".into()));
         }
         scp(&d, from, to, false)
     }
@@ -617,6 +618,45 @@ impl Arm for VmArm {
         shutdown_qemu(&d, true)?;
         run_ok("qemu-img", &["snapshot", "-a", tag, &dir(id).join("disk.qcow2").to_string_lossy()], T)?;
         boot_qemu(&d, std::env::var("HANK_VM_WINDOW").as_deref() == Ok("1"), true)
+    }
+    fn install(&self, id: &str, path: &str) -> Result<()> {
+        let d = load(id)?;
+        if d.backend != "tart" {
+            return Err(Error::Unsupported("install is implemented for macOS guests (the .app is synced to the same path)".into()));
+        }
+        let vm = tart_vm(&d);
+        crate::tart::ssh(&vm, &d.user, &format!("mkdir -p {}", crate::tart::q(&Path::new(path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default())), T)?;
+        crate::tart::push(&vm, &d.user, path, path)
+    }
+    /// `app` is a path to a .app (optionally `"<path> --args a b"`) or a bundle id.
+    fn launch(&self, id: &str, app: &str) -> Result<()> {
+        let d = load(id)?;
+        if d.backend != "tart" {
+            return Err(Error::Unsupported("launch is implemented for macOS guests".into()));
+        }
+        let settle = Duration::from_secs(std::env::var("HANK_LAUNCH_SETTLE").ok().and_then(|v| v.parse().ok()).unwrap_or(8));
+        crate::tart::launch(&tart_vm(&d), &d.user, app, state_exists(&tart_vm(&d)), settle)
+    }
+    fn terminate(&self, id: &str, app: &str) -> Result<()> {
+        let d = load(id)?;
+        if d.backend != "tart" {
+            return Err(Error::Unsupported("terminate is implemented for macOS guests".into()));
+        }
+        crate::tart::terminate(&tart_vm(&d), &d.user, app)
+    }
+    fn open_url(&self, id: &str, url: &str) -> Result<()> {
+        let d = load(id)?;
+        if d.backend != "tart" {
+            return Err(Error::Unsupported("open_url is implemented for macOS guests".into()));
+        }
+        crate::tart::open_url(&tart_vm(&d), &d.user, url)
+    }
+    fn prepare_shots(&self, id: &str, appearance: Option<&str>) -> Result<()> {
+        let d = load(id)?;
+        if d.backend != "tart" {
+            return Err(Error::Unsupported("prepare_shots on a guest is implemented for macOS guests".into()));
+        }
+        crate::tart::prepare_shots(&tart_vm(&d), &d.user, d.width, d.height, appearance)
     }
     fn logs(&self, id: &str, lines: usize) -> Result<String> {
         match self.exec(id, &format!("sudo journalctl -n {lines} --no-pager")) {

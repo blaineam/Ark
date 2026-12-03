@@ -14,5 +14,6 @@ pub mod sched;
 pub mod setup;
 pub mod shots;
 pub mod sys;
+pub mod tart;
 pub mod vm;
 pub mod util;

@@ -31,6 +31,8 @@
 #   --build-cmd STR     command run on the host first (e.g. an xcodebuild that produces --app)
 #   --host/--user/--key  default SOREN_VM_HOST / SOREN_VM_USER / SOREN_VM_KEY (host autodiscovered on 192.168.64.x)
 #
+# For plain full-display captures (no hooks, no window mode) `hank shots` does the same through Hank: see
+# hank/README.md "macOS guests".
 # Exit: 0 ok, 2 usage, 3 capture/build failed, 75 VM unreachable.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; SHARED="$(cd "$HERE/.." && pwd)"
@@ -48,7 +50,11 @@ W="${DISPLAY_WH%x*}"; H="${DISPLAY_WH#*x}"
 SSH_OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new)
 probe() { ssh "${SSH_OPTS[@]}" -o ConnectTimeout=4 "$USER_@$1" true 2>/dev/null; }
 
-# 1. find the guest (explicit, else DHCP leases on the UTM bridge, probed with the key)
+# 1. find the guest (explicit, else the Tart guest from ~/.soren/vm.json, else DHCP leases on the UTM bridge, probed with the key)
+if [ -z "$HOST" ] && command -v tart >/dev/null; then
+  TN="$(python3 -I -c 'import json,os;print(json.load(open(os.path.expanduser("~/.soren/vm.json"))).get("tartName",""))' 2>/dev/null)"
+  [ -n "$TN" ] && { ip="$(tart ip "$TN" 2>/dev/null)"; [ -z "${SOREN_VM_USER:-}" ] && USER_=admin; [ -n "$ip" ] && probe "$ip" && HOST="$ip"; }
+fi
 if [ -z "$HOST" ]; then
   for ip in $(sed -n 's/.*ip_address=\(192\.168\.64\..*\)/\1/p' /var/db/dhcpd_leases 2>/dev/null | sort -r); do
     probe "$ip" && { HOST="$ip"; break; }
@@ -98,7 +104,7 @@ trap cleanup EXIT INT TERM
 
 echo "== sync $APP"
 g "mkdir -p '$(dirname "$APP")' $RUN /Users/$USER_/qa/tools" || exit 75
-scp -q "${SSH_OPTS[@]}" "$HERE/vmres.swift" "$HERE/vmprep.swift" "$USER_@$HOST:qa/tools/" || exit 75
+scp -q "${SSH_OPTS[@]}" "$SHARED/hank/guest/macos/vmres.swift" "$SHARED/hank/guest/macos/vmprep.swift" "$USER_@$HOST:qa/tools/" || exit 75
 g "cd ~/qa/tools && { [ vmres -nt vmres.swift ] || DEVELOPER_DIR=$DEV xcrun swiftc -O vmres.swift -o vmres; } && { [ vmprep -nt vmprep.swift ] || DEVELOPER_DIR=$DEV xcrun swiftc -O vmprep.swift -o vmprep; }" >/dev/null 2>&1 || { echo "could not compile vmres in the guest" >&2; exit 3; }
 RAPP="$(printf '%q' "$APP")"   # the remote side re-parses the path (spaces)
 rsync -a --delete -e "ssh ${SSH_OPTS[*]}" "$APP/" "$USER_@$HOST:$RAPP/" || { echo "rsync failed" >&2; exit 3; }
