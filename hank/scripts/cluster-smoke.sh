@@ -26,7 +26,8 @@ TA=$(HOME="$W/a" "$BIN" node token); TB=$(HOME="$W/b" "$BIN" node token)
 
 echo "== security"
 HOME="$W/a" "$BIN" node --listen 0.0.0.0:0 >/dev/null 2>&1; check "refuses to listen on every interface" "$([ $? -ne 0 ] && echo 0 || echo 1)"
-if [ "$(uname)" != "MINGW64_NT" ]; then check "token file is private (0600)" "$([ "$(stat -f %Lp "$W/a/.hank/node-token" 2>/dev/null || stat -c %a "$W/a/.hank/node-token")" = 600 ] && echo 0 || echo 1)"; fi
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }   # GNU first, BSD (macOS) second
+check "token file is private (0600)" "$([ "$(mode "$W/a/.hank/node-token")" = 600 ] && echo 0 || echo 1)"
 echo "0123456789abcdef0123456789abcdef" | hk cluster add bad http://127.0.0.1:$PA >/dev/null 2>&1; check "wrong token is rejected and not saved" "$([ $? -ne 0 ] && ! grep -q '"bad"' "$W/c/.hank/cluster.json" 2>/dev/null && echo 0 || echo 1)"
 echo "$TA" | hk cluster add node-a http://127.0.0.1:$PA >/dev/null; check "add node-a" $?
 echo "$TB" | hk cluster add node-b http://127.0.0.1:$PB >/dev/null; check "add node-b" $?
