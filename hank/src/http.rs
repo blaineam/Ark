@@ -14,8 +14,10 @@ pub struct Req {
     pub body: Vec<u8>,
 }
 
-/// Read one request. Rejects oversized headers and bodies.
-pub fn read_request(s: &mut TcpStream, max_body: usize) -> Result<Req> {
+/// Read the request line and headers only. Returns the request (empty body), the declared body
+/// length and any body bytes that arrived with the headers, so the caller can authenticate BEFORE
+/// accepting a large body.
+pub fn read_head(s: &mut TcpStream) -> Result<(Req, usize, Vec<u8>)> {
     s.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
@@ -38,10 +40,15 @@ pub fn read_request(s: &mut TcpStream, max_body: usize) -> Result<Req> {
     let (method, path) = (first.next().unwrap_or("").to_string(), first.next().unwrap_or("").to_string());
     let headers: HashMap<String, String> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).collect();
     let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    Ok((Req { method, path, headers, body: Vec::new() }, len, buf[header_end + 4..].to_vec()))
+}
+
+/// Read the rest of a body whose length was declared in the head.
+pub fn read_body(s: &mut TcpStream, mut body: Vec<u8>, len: usize, max_body: usize) -> Result<Vec<u8>> {
     if len > max_body {
         return fail("body too large");
     }
-    let mut body = buf[header_end + 4..].to_vec();
+    let mut tmp = [0u8; 64 * 1024];
     while body.len() < len {
         let n = s.read(&mut tmp)?;
         if n == 0 {
@@ -50,7 +57,14 @@ pub fn read_request(s: &mut TcpStream, max_body: usize) -> Result<Req> {
         body.extend_from_slice(&tmp[..n]);
     }
     body.truncate(len);
-    Ok(Req { method, path, headers, body })
+    Ok(body)
+}
+
+/// Read one whole request. Rejects oversized headers and bodies.
+pub fn read_request(s: &mut TcpStream, max_body: usize) -> Result<Req> {
+    let (mut req, len, extra) = read_head(s)?;
+    req.body = read_body(s, extra, len, max_body)?;
+    Ok(req)
 }
 
 pub fn respond(s: &mut TcpStream, code: u16, ctype: &str, body: &[u8]) {
@@ -91,7 +105,7 @@ pub fn request(method: &str, base: &str, path: &str, token: &str, body: Option<&
     let addr = hp.to_socket_addrs()?.next().ok_or_else(|| Error::Msg(format!("cannot resolve {hp}")))?;
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| Error::Msg(format!("{hp}: {e}")))?;
     s.set_read_timeout(Some(timeout))?;
-    s.set_write_timeout(Some(Duration::from_secs(30)))?;
+    s.set_write_timeout(Some(Duration::from_secs(if body.map(|b| b.len()).unwrap_or(0) > 1 << 20 { 900 } else { 30 })))?;
     let body = body.unwrap_or(&[]);
     let full = format!("{}{}", prefix.trim_end_matches('/'), path);
     write!(s, "{method} {full} HTTP/1.1\r\nHost: {hp}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;

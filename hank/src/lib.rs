@@ -1,7 +1,9 @@
 pub mod arm;
 pub mod arms;
+pub mod bundle;
 pub mod cluster;
 pub mod cluster_cli;
+pub mod execlane;
 pub mod flow;
 pub mod http;
 pub mod mcp;

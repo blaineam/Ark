@@ -50,6 +50,7 @@ pub fn node_cmd(argv: &[String]) -> ExitCode {
     let listen = take(&mut args, "--listen").unwrap_or_else(|| "127.0.0.1:7878".into());
     let name = take(&mut args, "--name").unwrap_or_else(hostname);
     let any = take_bool(&mut args, "--any-interface");
+    let allow_exec = take_bool(&mut args, "--allow-exec");
     let ls = match labels(&mut args) {
         Ok(l) => l,
         Err(e) => {
@@ -61,7 +62,7 @@ pub fn node_cmd(argv: &[String]) -> ExitCode {
         eprintln!("hank node: bad --name");
         return ExitCode::from(2);
     }
-    match cluster::serve(&listen, &name, ls.into_iter().collect::<BTreeMap<_, _>>(), any) {
+    match cluster::serve(&listen, &name, ls.into_iter().collect::<BTreeMap<_, _>>(), any, allow_exec) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("hank node: {e}");
@@ -110,7 +111,7 @@ fn status_table(nodes: &[NodeCfg]) -> (String, bool) {
 pub fn cluster_cmd(argv: &[String]) -> ExitCode {
     let mut args = argv.to_vec();
     if args.is_empty() {
-        eprintln!("usage: hank cluster add|remove|status|devices|pick|run|batch ...");
+        eprintln!("usage: hank cluster add|remove|status|devices|pick|run|batch|exec ...");
         return ExitCode::from(2);
     }
     let sub = args.remove(0);
@@ -194,6 +195,7 @@ pub fn cluster_cmd(argv: &[String]) -> ExitCode {
                 }
             }
         }
+        "exec" => exec_cmd(&nodes, args),
         "run" => run_cmd(&nodes, args),
         "batch" => batch_cmd(&nodes, args),
         other => {
@@ -274,4 +276,53 @@ fn batch_cmd(nodes: &[NodeCfg], mut args: Vec<String>) -> ExitCode {
     let _ = std::fs::create_dir_all(&out);
     let _ = std::fs::write(out.join("batch.json"), json!({"ok": ok, "jobs": rows}).to_string());
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn exec_cmd(nodes: &[NodeCfg], mut args: Vec<String>) -> ExitCode {
+    use crate::execlane::{run_somewhere, valid_project, ExecSpec};
+    const USAGE: &str = "usage: hank cluster exec --project NAME [--root DIR] [--label k=v] [--tool cargo] [--needs build] [--collect rel]... [--env K=V]... [--cwd rel] [--timeout S] [--exclude name]... [--out DIR] [--wait S] -- command args...";
+    let Some(sep) = args.iter().position(|a| a == "--") else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    let argv: Vec<String> = args.split_off(sep).into_iter().skip(1).collect();
+    let project = take(&mut args, "--project").unwrap_or_default();
+    let root = PathBuf::from(take(&mut args, "--root").unwrap_or_else(|| ".".into()));
+    let needs = take(&mut args, "--needs").unwrap_or_else(|| "build".into());
+    let out = PathBuf::from(take(&mut args, "--out").unwrap_or_else(|| "hank-exec-out".into()));
+    let wait: u64 = take(&mut args, "--wait").and_then(|w| w.parse().ok()).unwrap_or(3600);
+    let timeout_s: u64 = take(&mut args, "--timeout").and_then(|w| w.parse().ok()).unwrap_or(1800);
+    let cwd = take(&mut args, "--cwd").unwrap_or_default();
+    let collect = take_all(&mut args, "--collect");
+    let excludes = take_all(&mut args, "--exclude");
+    let tools = take_all(&mut args, "--tool");
+    let env: Vec<(String, String)> = take_all(&mut args, "--env").into_iter().filter_map(|e| e.split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))).collect();
+    let ls = match labels(&mut args) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    if argv.is_empty() || !valid_project(&project) {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
+    let spec = ExecSpec { project, root, argv, env, cwd, timeout_s, collect, needs: needs.clone(), excludes };
+    let want = cluster::Want { needs: Some(needs), labels: ls, tools, exec: true };
+    match run_somewhere(nodes, &spec, &want, &out, Duration::from_secs(wait)) {
+        Ok(r) => {
+            print!("{}", r.output);
+            eprintln!("[hank] ran on {} in {:.1}s, exit {}{}; synced {} file(s), {} collected into {}", r.node, r.ms as f64 / 1000.0, r.exit, if r.timed_out { " (timed out)" } else { "" }, r.synced, r.files.len(), out.display());
+            if r.timed_out { ExitCode::from(124) } else if r.ok { ExitCode::SUCCESS } else { ExitCode::from(r.exit.clamp(1, 63) as u8) } // 64+ is reserved for Hank itself: 74 infrastructure, 75 busy, 124 timeout
+        }
+        Err(crate::util::Error::Busy(m)) => {
+            eprintln!("hank cluster exec: busy: {m}");
+            ExitCode::from(75)
+        }
+        Err(e) => {
+            eprintln!("hank cluster exec: {e}");
+            ExitCode::from(74)
+        }
+    }
 }

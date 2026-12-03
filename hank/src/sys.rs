@@ -46,3 +46,14 @@ pub fn detach(cmd: &mut std::process::Command) {
         cmd.creation_flags(0x0000_0200 | 0x0800_0000); // NEW_PROCESS_GROUP | NO_WINDOW
     }
 }
+
+/// Kill a child started with `detach` and everything it spawned.
+#[cfg(unix)]
+pub fn kill_group(pid: i32) {
+    // SAFETY: negative pid signals the process group Hank created for that job.
+    unsafe { libc::kill(-pid, libc::SIGKILL) };
+}
+#[cfg(windows)]
+pub fn kill_group(pid: i32) {
+    let _ = std::process::Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).output();
+}

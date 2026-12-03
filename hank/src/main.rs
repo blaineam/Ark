@@ -19,6 +19,7 @@ const HELP: &str = "hank: drive devices, simulators, emulators and browsers (Sor
   hank shots <scenes.json> [--out dir]                    capture store screenshots (Monkr layout + manifest)
   hank node [--listen ip:port] [--name n] [--label k=v]    serve this machine to a cluster (`hank node token` prints its token)
   hank cluster add|remove|status|devices|pick|run|batch    use several machines: `hank cluster run flow.json --needs sim`
+  hank cluster exec --project P -- cmd args                sync this folder to a node and run a command there (node needs --allow-exec)
   hank runner --repo owner/name [--plan | --yes]           become an ephemeral GitHub Actions runner (private repos only)
   hank lease <class> [--wait secs] -- <cmd...>            run a command inside a capacity slot (builds, sims)
   hank mcp                                                MCP server on stdio for LLM agents

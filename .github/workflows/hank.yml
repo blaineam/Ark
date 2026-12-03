@@ -33,3 +33,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: ./scripts/cluster-smoke.sh target/release/hank
+      - name: Exec smoke (remote commands: sync, limits, scrubbing, queueing)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./scripts/exec-smoke.sh target/release/hank

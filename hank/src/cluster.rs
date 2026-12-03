@@ -109,13 +109,15 @@ struct Node {
     labels: BTreeMap<String, String>,
     info_cache: Mutex<Option<(Instant, Value)>>,
     active: AtomicUsize,
+    allow_exec: bool,
+    tools: Vec<String>,
 }
 
 fn runs_dir() -> PathBuf {
     home().join(".hank/node-runs")
 }
 
-fn safe_part(s: &str) -> bool {
+pub fn safe_part(s: &str) -> bool {
     !s.is_empty() && s.len() < 128 && !s.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
 
@@ -160,7 +162,7 @@ fn build_info(n: &Node) -> Value {
     labels.insert("os".into(), std::env::consts::OS.into());
     labels.insert("arch".into(), std::env::consts::ARCH.into());
     labels.insert("name".into(), n.name.clone());
-    json!({"name": n.name, "version": env!("CARGO_PKG_VERSION"), "labels": labels, "load": load1(), "max_load": n.h.sched.max_load, "capacity": capacity, "free": free, "arms": arms})
+    json!({"name": n.name, "version": env!("CARGO_PKG_VERSION"), "labels": labels, "load": load1(), "max_load": n.h.sched.max_load, "exec": n.allow_exec, "tools": n.tools, "capacity": capacity, "free": free, "arms": arms})
 }
 
 fn info_cached(n: &Node) -> Value {
@@ -241,6 +243,27 @@ fn route(n: &Node, req: &http::Req) -> (u16, String, Vec<u8>) {
             let (c, b) = flow_response(n, &req.body);
             (c, json_ct, b)
         }
+        ("POST", "/v1/sync/plan") if n.allow_exec => match crate::execlane::plan(&serde_json::from_slice(&req.body).unwrap_or(Value::Null)) {
+            Ok(v) => (200, json_ct, v.to_string().into_bytes()),
+            Err(e) => (200, json_ct, json!({"ok": false, "error": e.to_string()}).to_string().into_bytes()),
+        },
+        ("POST", p) if p.starts_with("/v1/sync/put") && n.allow_exec => {
+            let project = p.split_once("project=").map(|(_, v)| v.split('&').next().unwrap_or("")).unwrap_or("");
+            match crate::execlane::put(project, &req.body) {
+                Ok(v) => (200, json_ct, v.to_string().into_bytes()),
+                Err(e) => (200, json_ct, json!({"ok": false, "error": e.to_string()}).to_string().into_bytes()),
+            }
+        }
+        ("POST", "/v1/exec") if n.allow_exec => {
+            prune_runs();
+            static EXEC_SEQ: AtomicUsize = AtomicUsize::new(0);
+            let id = format!("x{:x}-{:x}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0), EXEC_SEQ.fetch_add(1, Ordering::Relaxed));
+            let mut out = crate::execlane::exec(&n.h, &serde_json::from_slice(&req.body).unwrap_or(Value::Null), &runs_dir().join(&id));
+            out["run"] = json!(id);
+            (200, json_ct, out.to_string().into_bytes())
+        }
+        ("POST", "/v1/sync/plan") | ("POST", "/v1/exec") => (403, json_ct, br#"{"ok":false,"error":"remote execution is disabled on this node"}"#.to_vec()),
+        ("POST", p) if p.starts_with("/v1/sync/put") => (403, json_ct, br#"{"ok":false,"error":"remote execution is disabled on this node"}"#.to_vec()),
         ("GET", p) if p.starts_with("/v1/run/") => {
             let parts: Vec<&str> = p["/v1/run/".len()..].split('/').collect();
             if parts.len() == 2 && safe_part(parts[0]) && safe_part(parts[1]) {
@@ -255,16 +278,23 @@ fn route(n: &Node, req: &http::Req) -> (u16, String, Vec<u8>) {
 }
 
 fn handle(n: &Arc<Node>, mut s: TcpStream) {
-    let req = match http::read_request(&mut s, 8 * 1024 * 1024) {
+    let bad = |s: &mut TcpStream, code: u16, m: &str| http::respond(s, code, "application/json", json!({"ok": false, "error": m}).to_string().as_bytes());
+    let (mut req, len, extra) = match http::read_head(&mut s) {
         Ok(r) => r,
-        Err(e) => return http::respond(&mut s, 400, "application/json", json!({"ok": false, "error": e.to_string()}).to_string().as_bytes()),
+        Err(e) => return bad(&mut s, 400, &e.to_string()),
     };
     let supplied = req.headers.get("authorization").and_then(|h| h.strip_prefix("Bearer ")).unwrap_or("");
     if !ct_eq(supplied.as_bytes(), n.token.as_bytes()) {
         thread::sleep(Duration::from_millis(400)); // slows token guessing
-        return http::respond(&mut s, 401, "application/json", br#"{"ok":false,"error":"unauthorized"}"#);
+        return bad(&mut s, 401, "unauthorized");
     }
-    // the flow request below can run for many minutes; do not let the client's idle timeout cut it
+    // only a caller that proved the token may make the node buffer a big body
+    let max = if req.path.starts_with("/v1/sync/put") { crate::execlane::MAX_SYNC_BODY } else { 8 * 1024 * 1024 };
+    req.body = match http::read_body(&mut s, extra, len, max) {
+        Ok(b) => b,
+        Err(e) => return bad(&mut s, 413, &e.to_string()),
+    };
+    // the request below can run for many minutes; do not let the client's idle timeout cut it
     let _ = s.set_read_timeout(None);
     let (code, ct, body) = route(n, &req);
     http::respond(&mut s, code, &ct, &body);
@@ -276,15 +306,15 @@ pub fn listen_is_acceptable(addr: &str, any_interface: bool) -> bool {
     any_interface || !(host == "0.0.0.0" || host == "[::]" || host == "::" || host.is_empty())
 }
 
-pub fn serve(listen: &str, name: &str, labels: BTreeMap<String, String>, any_interface: bool) -> Result<()> {
+pub fn serve(listen: &str, name: &str, labels: BTreeMap<String, String>, any_interface: bool, allow_exec: bool) -> Result<()> {
     if !listen_is_acceptable(listen, any_interface) {
         return fail("refusing to listen on every interface: pass your Tailscale/WireGuard address (e.g. --listen 100.x.y.z:7878), or --any-interface if you really mean it");
     }
     let token = ensure_token()?;
     let l = TcpListener::bind(listen).map_err(|e| Error::Msg(format!("cannot listen on {listen}: {e}")))?;
     prune_runs();
-    let node = Arc::new(Node { h: Hank::local(), token, name: name.to_string(), labels, info_cache: Mutex::new(None), active: AtomicUsize::new(0) });
-    eprintln!("hank node `{name}` listening on {listen} (token in {})", token_file().display());
+    let node = Arc::new(Node { h: Hank::local(), token, name: name.to_string(), labels, info_cache: Mutex::new(None), active: AtomicUsize::new(0), allow_exec, tools: detect_tools() });
+    eprintln!("hank node `{name}` listening on {listen} (token in {}){}", token_file().display(), if allow_exec { "; REMOTE EXECUTION ENABLED" } else { "" });
     for conn in l.incoming().flatten() {
         if node.active.load(Ordering::Relaxed) >= 64 {
             let mut c = conn;
@@ -299,6 +329,11 @@ pub fn serve(listen: &str, name: &str, labels: BTreeMap<String, String>, any_int
         });
     }
     Ok(())
+}
+
+/// Build tools present on this machine, so clients can ask for a node that can run their command.
+pub fn detect_tools() -> Vec<String> {
+    ["cargo", "rustc", "node", "npm", "python3", "git", "gradle", "java", "swift", "xcodebuild", "docker", "make", "cc"].iter().filter(|t| crate::util::which(t).is_some()).map(|t| t.to_string()).collect()
 }
 
 // ---------------------------------------------------------------- client
@@ -412,8 +447,28 @@ fn jitter(name: &str) -> u64 {
     h.finish()
 }
 
-/// Poll every node, return the best match, waiting up to `wait` for capacity to appear (the queue).
+/// What a job needs from a node.
+#[derive(Default, Clone)]
+pub struct Want {
+    pub needs: Option<String>,
+    pub labels: Vec<(String, String)>,
+    pub tools: Vec<String>,
+    pub exec: bool,
+}
+
+pub fn matches_want(info: &Value, w: &Want) -> bool {
+    matches(info, w.needs.as_deref(), &w.labels)
+        && (!w.exec || info["exec"] == true)
+        && w.tools.iter().all(|t| info["tools"].as_array().map(|a| a.iter().any(|x| x.as_str() == Some(t))).unwrap_or(false))
+}
+
 pub fn pick(nodes: &[NodeCfg], needs: Option<&str>, labels: &[(String, String)], wait: Duration) -> Result<(NodeCfg, Value)> {
+    pick_want(nodes, &Want { needs: needs.map(str::to_string), labels: labels.to_vec(), ..Default::default() }, wait)
+}
+
+/// Poll every node, return the best match, waiting up to `wait` for capacity to appear (the queue).
+pub fn pick_want(nodes: &[NodeCfg], w: &Want, wait: Duration) -> Result<(NodeCfg, Value)> {
+    let needs = w.needs.as_deref();
     if nodes.is_empty() {
         return fail("no nodes configured (hank cluster add <name> <url>)");
     }
@@ -423,7 +478,7 @@ pub fn pick(nodes: &[NodeCfg], needs: Option<&str>, labels: &[(String, String)],
             let hs: Vec<_> = nodes.iter().map(|n| s.spawn(move || (n.clone(), info(n)))).collect();
             hs.into_iter().filter_map(|h| h.join().ok()).collect()
         });
-        let best = infos.iter().filter_map(|(n, r)| r.as_ref().ok().map(|i| (n, i))).filter(|(_, i)| matches(i, needs, labels)).max_by_key(|(n, i)| {
+        let best = infos.iter().filter_map(|(n, r)| r.as_ref().ok().map(|i| (n, i))).filter(|(_, i)| matches_want(i, w)).max_by_key(|(n, i)| {
             let (free, load) = score(i, needs);
             ((free.saturating_sub(inflight_on(&n.name)), load), jitter(&n.name))
         });
