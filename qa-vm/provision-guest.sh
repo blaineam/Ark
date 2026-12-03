@@ -51,7 +51,9 @@ if g 'test -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild'; th
 elif [ $check_only = 1 ]; then echo "  MISSING"; else
   [ -d "$XCODE_SRC" ] || { echo "no $XCODE_SRC on the host" >&2; exit 2; }
   echo "  copying (~30 GB, 10-30 min). Reads $XCODE_SRC only; nothing on the host changes."
-  gsudo 'mkdir -p /Applications && chown '"$USER_"' /Applications'
+  # only take ownership when the user cannot already write there (newer macOS refuses the chown, and stock
+  # images make /Applications group-writable for admins)
+  g 'test -w /Applications' || gsudo 'mkdir -p /Applications && chown '"$USER_"' /Applications'
   tar -C "$(dirname "$XCODE_SRC")" -cf - "$(basename "$XCODE_SRC")" | g 'tar -C /Applications -xf -'
 fi
 
