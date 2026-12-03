@@ -191,7 +191,7 @@ pub fn cluster_cmd(argv: &[String]) -> ExitCode {
                 }
                 Err(e) => {
                     eprintln!("hank cluster pick: {e}");
-                    ExitCode::from(75)
+                    ExitCode::from(if matches!(e, crate::util::Error::Busy(_)) { 75 } else { 74 })
                 }
             }
         }

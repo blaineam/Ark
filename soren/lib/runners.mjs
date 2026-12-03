@@ -20,6 +20,7 @@ import { CONFIG_DIR, loadRegistry } from './config.mjs';
 import * as qaVm from './vm.mjs';
 import { createNasRunner } from './nas.mjs';
 import { runHank } from './hank.mjs';
+import { remoteOptions, remoteCapture, clusterConfigured } from './remote.mjs';
 
 // ---- shared helpers --------------------------------------------------------
 
@@ -387,7 +388,8 @@ async function runCmd(suite, ctx) {
     ensurePrivateDir(scratch);
     args = [args[0], '--scratch-path', scratch, ...args.slice(1)];
   }
-  const { code, out } = await capture(suite.cmd, args, { cwd, env }, ctx);
+  const local = () => capture(suite.cmd, args, { cwd, env }, ctx);
+  const { code, out, remoteNode } = remoteOptions(suite) ? await remoteCapture(suite.cmd, args, { cwd }, ctx, suite, local) : await local();
   const ms = Date.now() - t0;
   const ok = code === 0;
   // A cmd suite is often a test runner in disguise (`swift test`, `python3 -m unittest`, a bare
@@ -395,7 +397,7 @@ async function runCmd(suite, ctx) {
   // Display only: pass/fail stays on the exit code.
   const counts = outputTestCounts(out)
     || (basename(suite.cmd) === 'gradlew' ? gradleXmlCounts(cwd, (suite.args || []).filter((a) => !a.startsWith('-')), ok ? 0 : t0) : null);
-  const summary = counts ? `${counts.total} tests, ${counts.failed} failed` : (ok ? 'ok' : `exit ${code}`);
+  const summary = (counts ? `${counts.total} tests, ${counts.failed} failed` : (ok ? 'ok' : `exit ${code}`)) + (remoteNode ? ` (on ${remoteNode})` : '');
   // A cmd suite that could not run here for a reason that is not a failure (a test-only app
   // variant not installed, a one-time System Settings consent not given) exits 0 and prints
   // `soren-skip: <reason>`. It is reported SKIP, never PASS: a gate that silently "passes"
@@ -498,7 +500,8 @@ async function runCargo(suite, ctx) {
   if (suite.package) args.push('-p', suite.package);
   if (suite.args) args.push(...suite.args);
   const env = cargoEnv({ ...ctx.env, ...(suite.env || {}) });
-  const { code, out } = await capture('cargo', args, { cwd, env }, ctx);
+  const local = () => capture('cargo', args, { cwd, env }, ctx);
+  const { code, out, remoteNode } = remoteOptions(suite) ? await remoteCapture('cargo', args, { cwd }, ctx, suite, local) : await local();
   const ms = Date.now() - t0;
   const ok = code === 0;
   // Sum "test result: ok. N passed; M failed" lines for a tidy summary.
@@ -506,12 +509,13 @@ async function runCargo(suite, ctx) {
   for (const m of out.matchAll(/test result: \w+\. (\d+) passed; (\d+) failed/g)) {
     passed += Number(m[1]); failed += Number(m[2]); seen = true;
   }
-  const summary = seen ? `${passed} passed, ${failed} failed` : (ok ? 'ok' : `exit ${code}`);
+  const summary = (seen ? `${passed} passed, ${failed} failed` : (ok ? 'ok' : `exit ${code}`)) + (remoteNode ? ` (on ${remoteNode})` : '');
   return { name: suite.name, ok, ms, summary, output: out };
 }
 runCargo.ready = (suite, ctx) => {
   const cwd = abs(ctx.root, suite.cwd || 'core');
   if (!existsSync(cwd)) return { ok: false, detail: `missing ${suite.cwd || 'core'}` };
+  if (remoteOptions(suite) && clusterConfigured()) return { ok: true, detail: 'remote (Hank cluster), local cargo as fallback' };
   const cargo = spawnSync('cargo', ['--version'], { encoding: 'utf8', env: cargoEnv(process.env) });
   return { ok: cargo.status === 0, detail: cargo.status === 0 ? cargo.stdout.trim() : 'cargo not found' };
 };

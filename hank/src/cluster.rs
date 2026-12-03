@@ -485,6 +485,12 @@ pub fn pick_want(nodes: &[NodeCfg], w: &Want, wait: Duration) -> Result<(NodeCfg
         if let Some((n, i)) = best {
             return Ok((n.clone(), i.clone()));
         }
+        // Every node unreachable is an infrastructure problem, not a queue: say so quickly (after a few
+        // seconds, in case of a blip) so callers can fall back instead of waiting out the whole queue.
+        if infos.iter().all(|(_, r)| r.is_err()) && start.elapsed() >= wait.min(Duration::from_secs(8)) {
+            let why: Vec<String> = infos.iter().map(|(n, r)| format!("{}: {}", n.name, r.as_ref().err().map(|e| e.to_string()).unwrap_or_default())).collect();
+            return fail(format!("no node reachable ({})", why.join("; ")));
+        }
         if start.elapsed() >= wait {
             let why: Vec<String> = infos.iter().map(|(n, r)| match r {
                 Ok(i) => format!("{}: no match (free {}, load {:.1})", n.name, needs.map(|c| i["free"][c].to_string()).unwrap_or("-".into()), i["load"].as_f64().unwrap_or(0.0)),
@@ -566,6 +572,14 @@ mod tests {
     fn more_free_capacity_scores_higher_then_lower_load() {
         assert!(score(&info(2, 5.0, "m"), Some("sim")) > score(&info(1, 0.1, "m"), Some("sim")));
         assert!(score(&info(1, 0.5, "m"), Some("sim")) > score(&info(1, 4.0, "m"), Some("sim")));
+    }
+    #[test]
+    fn all_nodes_unreachable_is_an_error_not_a_queue() {
+        let dead = NodeCfg { name: "dead".into(), url: "http://127.0.0.1:1".into(), token: "t".repeat(32) };
+        let t = Instant::now();
+        let e = pick(&[dead], Some("build"), &[], Duration::from_secs(1)).unwrap_err();
+        assert!(matches!(e, Error::Msg(_)), "{e}");
+        assert!(t.elapsed() < Duration::from_secs(20));
     }
     #[test]
     fn near_equal_load_ties() {

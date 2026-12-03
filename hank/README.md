@@ -130,6 +130,28 @@ shell), and one node never proxies to another. `~/.hank/cluster.json` holds the 
 `scripts/cluster-smoke.sh` starts two isolated nodes and proves all of this (`--with-vm` adds strict VM
 queueing). It runs in CI.
 
+### Remote commands
+
+Run a project's own commands (cargo, node, python, shell) on a node instead of this machine, to give your
+laptop breathing room. Off by default: a node must be started with `--allow-exec`, which is remote code
+execution as that node's user, so run it in a container (see `docker/`) with limited CPU, memory and paths.
+
+```sh
+hank cluster exec --project blip --root . --tool cargo --cwd core --collect target/nextest -- cargo test
+```
+
+The folder is synced incrementally (size + mtime; `.git`, `node_modules`, `target`, `build`-style folders and
+anything in `.hankignore` are skipped; symlinks are skipped), the command runs in a private per-project
+workspace on the node (so build caches survive between runs), and output comes back with the job's exit code.
+`--collect` copies result files (JUnit XML, coverage) back to the same relative paths under `--out`.
+
+Safety: a job gets a scrubbed environment (no node secrets), a time limit (`--timeout`, killed with its whole
+process tree) and an 8 MB output cap; one job per workspace and one heavy `build` lane per node (others queue);
+collected files and `--cwd` can never leave the workspace; the node reads a project bundle only after the token
+is verified, refuses paths with `..`, absolute paths or symlink components, and enforces size limits.
+Exit codes: the job's own (1-63), 124 timed out, 74 cluster problem (no node reachable), 75 no room.
+`scripts/exec-smoke.sh` proves all of this and runs in CI.
+
 ### CI and runners
 
 - **GitHub Action:** `uses: <owner>/ark/hank/action@main` with `platforms:` (installed through `hank setup`) and

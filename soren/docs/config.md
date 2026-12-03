@@ -243,3 +243,21 @@ The suite fails on the first failed step; screenshots saved by the flow land in 
 Set `cluster: true` (or `{ needs: 'sim', labels: { os: 'macos' }, waitSecs: 1800 }`) to run the flow on whichever
 Hank cluster node has room instead of this machine; the suite reports which node ran it, and reads "no capacity"
 (not a failure of the app) when every node was busy.
+
+### Running suites on the Hank cluster (`remote`)
+
+`cargo` and `cmd` suites can opt in to run on a Hank cluster node instead of this machine:
+
+```js
+{ type: 'cargo', cwd: 'core', args: ['--workspace'], remote: true }
+{ type: 'cmd', cmd: 'node', args: ['scripts/check.js'],
+  remote: { labels: { os: 'linux' }, tools: ['node'], collect: ['out'], collectBack: true,
+            exclude: ['build'], waitSecs: 1800, fallback: 'local' } }
+```
+
+The project folder is synced to the node (only changed files; no `.git`, `node_modules`, `target`), the command
+runs there, and the output, exit code and any `collect`ed files come back; the summary says which node ran it
+(`2 passed, 0 failed (on buildnode)`). Only opt in suites whose command works on Linux (no Xcode, no absolute Mac
+paths, no machine-specific `env`). If no node is reachable or has room within `waitSecs`, the suite runs locally
+unless `fallback: 'fail'`. `SOREN_NO_REMOTE=1` turns it off everywhere. Needs `~/.hank/cluster.json` (see
+`hank cluster add`) and a node started with `--allow-exec`.
