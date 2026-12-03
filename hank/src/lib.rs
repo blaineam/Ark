@@ -5,6 +5,7 @@ pub mod cluster;
 pub mod cluster_cli;
 pub mod execlane;
 pub mod flow;
+pub mod guards;
 pub mod http;
 pub mod mcp;
 pub mod ops;

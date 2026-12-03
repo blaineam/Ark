@@ -3,10 +3,13 @@
 //! pipeline read) plus `manifest.json`.
 //!
 //! {"locale":"en-US","targets":[{"key":"iphone-6.9","device":"sim:UDID","appearance":"light","boot":true}],
-//!  (a target may also carry `"install": "/path/App.app"`)
+//!  (a target may also carry `"language":{"lang":"de","locale":"de_DE"}` and a `"guard"` object/false for
+//!  the status-bar guard, on by default for simulators; a scene may carry `"settle": true` to wait for a still frame;
+//!  a target may also carry `"install": "/path/App.app"`)
 //!  "scenes":[{"name":"home","steps":[{"do":"open_url","url":"myapp://home"},{"do":"wait","ms":800}]}]}
 
 use crate::flow;
+use crate::guards;
 use crate::ops::Hank;
 use crate::util::{fail, png_dims, Result};
 use serde_json::{json, Value};
@@ -47,21 +50,95 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
             return rows;
         }
     }
+    if let Some(l) = t["language"].as_object() {
+        let (lang, loc) = (l.get("lang").and_then(Value::as_str).unwrap_or(""), l.get("locale").and_then(Value::as_str).unwrap_or(""));
+        if let Err(e) = h.exec("set_language", &json!({"device": dev, "lang": lang, "locale": loc})) {
+            rows.push(fail_row("(language)", e.to_string()));
+            return rows;
+        }
+    }
+    // Guards: on by default for simulators (App Store frames), `"guard": false` turns them off.
+    let guard = match &t["guard"] {
+        Value::Bool(false) => None,
+        Value::Object(_) => Some(guards::StatusBar::from_json(&t["guard"])),
+        _ if dev.starts_with("sim:") => Some(guards::StatusBar::default()),
+        _ => None,
+    };
+    let mut guard_note = false;
     let out = base.join(&key);
     for (i, sc) in scenes.iter().enumerate() {
         let name = sc["name"].as_str().unwrap_or("scene");
         let file = file_name(i, name);
-        let mut steps: Vec<Value> = sc["steps"].as_array().cloned().unwrap_or_default();
-        steps.push(json!({"do": "screenshot", "save": file, "max": 0}));
-        let f = json!({"device": dev, "steps": steps});
-        match flow::run(h, &f, &out) {
-            Ok(o) if o.ok => {
-                let bytes = std::fs::read(out.join(&file)).unwrap_or_default();
-                let (w, hh) = png_dims(&bytes).unwrap_or((0, 0));
+        let steps: Vec<Value> = sc["steps"].as_array().cloned().unwrap_or_default();
+        let settle = match &sc["settle"] {
+            Value::Bool(true) => Some(guards::Settle::default()),
+            Value::Object(_) => Some(guards::Settle::from_json(&sc["settle"])),
+            _ => None,
+        };
+        let grab = || h.exec("screenshot", &json!({"device": dev, "max": 0})).and_then(|r| r.png.ok_or_else(|| crate::util::Error::Msg("no image".into())));
+        let mut result: std::result::Result<Vec<u8>, String> = Err("no attempt".into());
+        // A leak that survives a settled retake is re-staged (steps run again, which relaunches the app).
+        for attempt in 0..3 {
+            match flow::run(h, &json!({"device": dev, "steps": steps}), &out) {
+                Ok(o) if o.ok => {}
+                Ok(o) => {
+                    result = Err(o.steps.last().and_then(|s| s["error"].as_str()).unwrap_or("failed").to_string());
+                    break;
+                }
+                Err(e) => {
+                    result = Err(e.to_string());
+                    break;
+                }
+            }
+            let frame = match &settle {
+                Some(o) => guards::settle(grab, o),
+                None => {
+                    thread::sleep(std::time::Duration::from_millis(sc["settleMs"].as_u64().unwrap_or(0)));
+                    grab()
+                }
+            };
+            let mut png = match frame {
+                Ok(p) => p,
+                Err(e) => {
+                    result = Err(e.to_string());
+                    continue;
+                }
+            };
+            if let Some(sb) = &guard {
+                let mut verdict = guards::verify_statusbar(&png, sb);
+                if matches!(&verdict, Err(crate::util::Error::Msg(_))) {
+                    // transient states (an activity pill's counter, a not-yet-propagated override) clear in seconds
+                    thread::sleep(std::time::Duration::from_secs(4));
+                    if let Ok(p) = grab() {
+                        png = p;
+                        verdict = guards::verify_statusbar(&png, sb);
+                    }
+                }
+                match verdict {
+                    Ok(()) => {}
+                    Err(crate::util::Error::Unsupported(why)) => {
+                        if !guard_note {
+                            eprintln!("hank shots: status-bar guard skipped: {why}");
+                            guard_note = true;
+                        }
+                    }
+                    Err(e) => {
+                        result = Err(format!("{e} (attempt {}/3)", attempt + 1));
+                        continue;
+                    }
+                }
+            }
+            result = Ok(png);
+            break;
+        }
+        match result {
+            Ok(png) => {
+                let _ = std::fs::create_dir_all(&out);
+                let _ = std::fs::write(out.join(&file), &png);
+                let (w, hh) = png_dims(&png).unwrap_or((0, 0));
                 rows.push(json!({"key": key, "scene": name, "ok": true, "file": format!("{key}/{file}"), "width": w, "height": hh}));
             }
-            Ok(o) => rows.push(fail_row(name, o.steps.last().and_then(|s| s["error"].as_str()).unwrap_or("failed").to_string())),
-            Err(e) => rows.push(fail_row(name, e.to_string())),
+            Err(e) => rows.push(fail_row(name, e)),
         }
     }
     rows

@@ -60,6 +60,36 @@ fn sc(args: &[&str], t: Duration) -> Result<String> {
     run_ok("xcrun", &full, t)
 }
 
+impl Sim {
+    /// Stop every third-party app running on the device except `keep`; returns what was stopped.
+    pub fn sweep_foreign(&self, id: &str, keep: &[&str]) -> Vec<String> {
+        let Ok(list) = sc(&["spawn", id, "launchctl", "list"], T) else { return Vec::new() };
+        let mut killed = Vec::new();
+        for b in foreign_apps(&list) {
+            if keep.contains(&b.as_str()) {
+                continue;
+            }
+            let _ = sc(&["terminate", id, &b], T);
+            killed.push(b);
+        }
+        killed
+    }
+}
+
+/// Bundle ids of running third-party apps in `launchctl list` output (`UIKitApplication:<id>[pid]`).
+pub fn foreign_apps(list: &str) -> Vec<String> {
+    let mut v: Vec<String> = list
+        .lines()
+        .filter_map(|l| l.split_whitespace().nth(2))
+        .filter_map(|n| n.strip_prefix("UIKitApplication:"))
+        .map(|n| n.split('[').next().unwrap_or(n).to_string())
+        .filter(|b| !b.starts_with("com.apple."))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
 impl Arm for Sim {
     fn name(&self) -> &'static str {
         "sim"
@@ -106,6 +136,11 @@ impl Arm for Sim {
     /// `app` is a bundle id, optionally followed by launch arguments: `com.x -route home -AppleLanguages (de)`.
     fn launch(&self, id: &str, app: &str) -> Result<()> {
         // Always a fresh process: launching a running app only foregrounds it and drops the arguments.
+        // Foreign apps are stopped first: an app launched FROM another one draws a "back to <App>"
+        // breadcrumb in the status bar that only a relaunch after terminating the source clears.
+        if let Some(bundle) = app.split_whitespace().next() {
+            self.sweep_foreign(id, &[bundle]);
+        }
         let mut a = vec!["launch", "--terminate-running-process", id];
         a.extend(split_launch(app));
         sc(&a, T).map(|_| ())
@@ -120,6 +155,20 @@ impl Arm for Sim {
         let out = sc(&["spawn", id, "log", "show", "--last", "2m", "--style", "compact"], Duration::from_secs(90))?;
         let all: Vec<&str> = out.lines().collect();
         Ok(all[all.len().saturating_sub(lines)..].join("\n"))
+    }
+    /// Simulator-wide language: system chrome (sheets, alerts) follows the device, not the app's launch
+    /// arguments. A change needs a reboot to land, and a reboot can drop the appearance and status-bar
+    /// overrides, so both are put back.
+    fn set_language(&self, id: &str, lang: &str, locale: &str) -> Result<()> {
+        if !lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || !locale.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '@' || c == '=') {
+            return fail("language is like `de` or `zh-Hans`, locale like `de_DE`");
+        }
+        let appearance = sc(&["ui", id, "appearance"], T).map(|s| s.trim().to_string()).unwrap_or_default();
+        sc(&["spawn", id, "defaults", "write", "-g", "AppleLanguages", "-array", lang], T)?;
+        sc(&["spawn", id, "defaults", "write", "-g", "AppleLocale", "-string", locale], T)?;
+        let _ = run("xcrun", &["simctl", "shutdown", id], T);
+        self.boot(id)?;
+        self.prepare_shots(id, if appearance == "light" || appearance == "dark" { Some(appearance.as_str()) } else { None })
     }
     fn prepare_shots(&self, id: &str, appearance: Option<&str>) -> Result<()> {
         sc(
@@ -139,6 +188,11 @@ impl Arm for Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn foreign_apps_skip_system_apps_and_dedupe() {
+        let l = "PID\tStatus\tLabel\n123\t0\tUIKitApplication:com.x.One[abcd][rb-legacy]\n124\t0\tUIKitApplication:com.apple.Preferences[1]\n125\t0\tUIKitApplication:com.x.One[abcd]\n126\t0\tcom.apple.thing";
+        assert_eq!(foreign_apps(l), vec!["com.x.One"]);
+    }
     #[test]
     fn launch_arguments_split_on_whitespace() {
         assert_eq!(split_launch("com.x -route home -AppleLanguages (de)"), vec!["com.x", "-route", "home", "-AppleLanguages", "(de)"]);

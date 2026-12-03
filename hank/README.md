@@ -223,9 +223,24 @@ always a fresh process). `prepare_shots` gives the 9:41 status bar, full battery
 slot count can be raised for one run with `HANK_CAP_SIM=4`.
 
 The shared capture scripts (`screenshots/capture-lib.sh`) take a Hank `sim` slot for the life of the
-script, so capture runs, Soren suites and agents share one admission limit. Their per-app guards (status-bar
-breadcrumb OCR, frame-settle checks, system-language switching) are not in `hank shots` yet, so the app
-scripts keep driving `simctl` for the actual capture.
+script, so capture runs, Soren suites and agents share one admission limit.
+
+### Capture guards
+
+`hank shots` carries the guards the app capture scripts rely on, so a scenes file can replace them:
+
+- **Foreign-app sweep:** every simulator `launch` first stops third-party apps other than the one launched
+  (an app opened FROM another draws a "back to <App>" breadcrumb that only a relaunch clears).
+- **Status-bar guard** (simulator targets, on by default): OCR of the top strip rejects anything but the pinned
+  clock. A leak gets one settled retake, then the scene is re-staged (steps run again) up to 3 times, then fails.
+  Options on the target: `"guard": {"appName": "MyApp", "strip": 0.032, "allow": "a,b", "time": "9:41"}`, or
+  `"guard": false`. `appName` matters on iPad, where the foreground app's own name is in the bar.
+- **Settled frames:** a scene with `"settle": true` (or `{"maxChanged": 0.03, "delta": 24, "tries": 12, "intervalMs": 1500}`)
+  keeps a frame only once two captures agree, compared at quarter scale through `sips`.
+- **System language:** a target with `"language": {"lang": "de", "locale": "de_DE"}` (or the `set_language` verb)
+  sets the simulator's language, reboots it and restores the status bar and appearance.
+
+Not ported: the per-app OCR allow-lists and the Duo (two-display) capture stay in `screenshots/capture-lib.sh`.
 
 ## Develop
 

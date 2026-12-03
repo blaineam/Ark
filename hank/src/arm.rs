@@ -82,6 +82,10 @@ pub trait Arm: Send + Sync {
         no(self.name(), "vm_create", "")
     }
     /// Store-screenshot prep: clean status bar, optional light/dark appearance.
+    /// Set the system language and locale (simulators). Reboots the device.
+    fn set_language(&self, _id: &str, _lang: &str, _locale: &str) -> Result<()> {
+        no(self.name(), "set_language", "")
+    }
     fn prepare_shots(&self, _id: &str, _appearance: Option<&str>) -> Result<()> {
         no(self.name(), "prepare_shots", "")
     }

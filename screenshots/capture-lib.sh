@@ -180,7 +180,7 @@ cap_verify_statusbar() {
 	local png="$1"
 	[ "${CAP_STATUSBAR_GUARD:-1}" = "0" ] && return 0
 	[ -f "$png" ] || return 0
-	local guard="$CAPTURE_LIB_DIR/statusbar-guard.swift"
+	local guard="$CAPTURE_LIB_DIR/../hank/guest/ios/statusbar-guard.swift"
 	[ -f "$guard" ] || return 0
 	local args=(--quiet --time "$CAP_STATUSBAR_TIME" --strip "${CAP_STATUSBAR_STRIP:-0.06}")
 	[ -n "${CAP_STATUSBAR_ALLOW:-}" ] && args+=(--allow "$CAP_STATUSBAR_ALLOW")
@@ -193,7 +193,7 @@ cap_verify_statusbar() {
 # (~4.7s); the compiled binary runs in ~0.7s, which matters when a rig verifies
 # a dozen frames. Falls back to interpreting if swiftc is unavailable.
 cap_guard_bin() {
-	local src="$CAPTURE_LIB_DIR/statusbar-guard.swift"
+	local src="$CAPTURE_LIB_DIR/../hank/guest/ios/statusbar-guard.swift"
 	# Never a shared temp dir: this binary gets executed.
 	local cache="$HOME/Library/Caches/ark"
 	local bin="$cache/statusbar-guard"

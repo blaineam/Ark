@@ -17,8 +17,8 @@
 set -uo pipefail
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GUARD="$LIB_DIR/statusbar-guard.swift"
-[ -f "$GUARD" ] || { echo "statusbar-guard.swift not found next to this script" >&2; exit 2; }
+GUARD="$LIB_DIR/../hank/guest/ios/statusbar-guard.swift"
+[ -f "$GUARD" ] || { echo "statusbar-guard.swift not found (hank/guest/ios)" >&2; exit 2; }
 
 TIME="${CAP_STATUSBAR_TIME:-9:41}"
 STRIP="${CAP_STATUSBAR_STRIP:-0.06}"
