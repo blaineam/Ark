@@ -176,12 +176,21 @@ To switch every `vm: true` suite at once without editing a project, create `~/.s
 Soren runs `tart list`, starts the guest detached with `tart run --no-graphics <name>` if it is stopped, takes its IP
 from `tart ip`, and waits for SSH. The guest is left running.
 
-Getting a guest (what was actually done): `tart clone ghcr.io/cirruslabs/macos-tahoe-vanilla:26.6.2 soren` (24 GB
-download, 50 GB on disk, macOS 26.6, user `admin`, SSH on; Tart defaults `user` to `admin` for this provider). The plain image has no
-Tart guest agent, so the key must be installed once by a person who types the guest's password:
-`SOREN_VM_USER=admin _shared/qa-vm/provision-guest.sh bootstrap $(tart ip soren)`, then
-`SOREN_VM_USER=admin _shared/qa-vm/provision-guest.sh setup $(tart ip soren)` copies Xcode (about 4 GB, since Xcode 27 is
-a thin app) and does the rest. macOS 26 is enough when your deployment targets are at most 26.x. Other sources: a prebuilt
-image with Xcode (`macos-tahoe-xcode`, about 70 GB download, 140 GB on disk), an IPSW (`tart create --from-ipsw latest soren`,
-then the GUI steps in "Building the guest from scratch"), or the existing UTM guest's disk. Tart now lives at
-github.com/openai/tart (Homebrew tap `openai/tools`; trust the `tart` and `softnet` formulae).
+Getting a guest, tested: build it from Apple's installer so it matches your Mac's macOS. `tart create soren27 --from-ipsw
+latest --disk-size 70` downloads the newest IPSW your hardware supports (27.2.1 here) and installs it (about 25 minutes, no
+clicks). Then first-run setup needs a person: boot it with a window (`tart run soren27`), click through Setup Assistant
+(account `admin`, set up the Apple Account later), turn on Remote Login (System Settings, General, Sharing) and automatic
+login, then on the host run `SOREN_VM_USER=admin provision-guest.sh bootstrap <ip>` and `... setup <ip>` (each asks for
+the password once; `setup` copies Xcode, about 4 GB). Automation mode is then enabled over SSH with
+`sudo -n automationmodetool enable-automationmode-without-authentication`. Set `tart set soren27 --display 1920x1200 --cpu 10
+--memory 16384` before the first run. Display: at the default 1024x768 a UI test that needs line 25 of an editor visible fails.
+Size: with 6 CPUs and 12 GB, one large unit suite hung in a test that does 20 concurrent reads; with 10 CPUs and 16 GB it
+passed (4268 tests, 0 failed, the same count and coverage as the UTM guest). Tart guests start empty-handed: size them for your biggest suite.
+Screen Recording (App Store screenshots only) is the one grant that needs a click in the guest's own window.
+
+Why not a prebuilt image: Cirrus's `macos-tahoe-vanilla` (24 GB) and `macos-tahoe-xcode` (70 GB download, 140 GB disk) are
+macOS 26, and macOS 26 behaves differently from 27 in places: in one UI suite a Settings-window test timed out
+on 26 and passed on 27. A guest on an older macOS than the one you ship against is only a smoke test. Keep a golden copy
+(`tart clone soren27 soren27-golden`, never run it) and re-clone when the working guest rots.
+
+Tart now lives at github.com/openai/tart (Homebrew tap `openai/tools`; trust the `tart` and `softnet` formulae).
