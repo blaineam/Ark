@@ -1,0 +1,42 @@
+# A Hank exec node: `hank node --allow-exec` inside a locked-down container.
+# Build from the _shared/hank directory:  docker build -f docker/Dockerfile.node -t hank-node .
+# Remote execution is remote code execution as the node's user, so this image runs unprivileged
+# and is meant to be started with the limits in scripts/deploy-node.sh.
+
+FROM rust:1-trixie AS builder
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+RUN cargo build --release --locked
+
+FROM node:22-trixie-slim
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config libssl-dev python3 python3-pip git bash curl ca-certificates \
+      golang-go procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Rust toolchain from the builder image (same Debian release, so same glibc). The toolchain is
+# read-only; only the registry and git caches live on the volume (symlinked below).
+COPY --from=builder /usr/local/rustup /opt/rustup
+COPY --from=builder /usr/local/cargo/bin /opt/cargo/bin
+COPY --from=builder /src/target/release/hank /usr/local/bin/hank
+
+RUN useradd --uid 10001 --create-home --shell /bin/bash hank \
+    && mkdir -p /home/hank/.hank \
+    && ln -s /home/hank/.hank/cargo-registry /opt/cargo/registry \
+    && ln -s /home/hank/.hank/cargo-git /opt/cargo/git \
+    && printf '#!/bin/sh\nmkdir -p "$HOME/.hank/cargo-registry" "$HOME/.hank/cargo-git"\nexec hank "$@"\n' > /usr/local/bin/hank-entry \
+    && chmod 755 /usr/local/bin/hank-entry \
+    && chown -R hank:hank /home/hank
+
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo \
+    PATH=/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    HOME=/home/hank
+USER 10001:10001
+WORKDIR /home/hank
+VOLUME /home/hank/.hank
+EXPOSE 7878
+# 0.0.0.0 is correct only INSIDE the container; the host publishes on the tailnet address only.
+ENTRYPOINT ["hank-entry"]
+CMD ["node", "--listen", "0.0.0.0:7878", "--any-interface", "--allow-exec", "--name", "hank-node"]
