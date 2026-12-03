@@ -58,6 +58,12 @@ impl Sched {
                 }
             }
         }
+        // HANK_CAP_SIM=4 etc. win over the file, for one run.
+        for k in s.capacity.keys().cloned().collect::<Vec<_>>() {
+            if let Some(n) = std::env::var(format!("HANK_CAP_{}", k.to_uppercase())).ok().and_then(|v| v.parse::<usize>().ok()) {
+                s.capacity.insert(k, n);
+            }
+        }
         s
     }
 

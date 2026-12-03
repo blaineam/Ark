@@ -3,6 +3,7 @@
 //! pipeline read) plus `manifest.json`.
 //!
 //! {"locale":"en-US","targets":[{"key":"iphone-6.9","device":"sim:UDID","appearance":"light","boot":true}],
+//!  (a target may also carry `"install": "/path/App.app"`)
 //!  "scenes":[{"name":"home","steps":[{"do":"open_url","url":"myapp://home"},{"do":"wait","ms":800}]}]}
 
 use crate::flow;
@@ -38,6 +39,13 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
     if t["prepare"].as_bool() != Some(false) {
         // Arms without store-prep (browsers, VMs) simply skip it.
         let _ = h.exec("prepare_shots", &json!({"device": dev, "appearance": t["appearance"]}));
+    }
+    // `install`: a built app (.app / .apk path) put on the device before the first scene.
+    if let Some(app) = t["install"].as_str() {
+        if let Err(e) = h.exec("install", &json!({"device": dev, "path": app})) {
+            rows.push(fail_row("(install)", e.to_string()));
+            return rows;
+        }
     }
     let out = base.join(&key);
     for (i, sc) in scenes.iter().enumerate() {

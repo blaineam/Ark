@@ -214,6 +214,19 @@ other apps first and brings the app to the front, and a Screen Recording consent
 automatically. Window-by-window captures and menu-bar popover hooks stay in `qa-vm/capture-screenshots.sh`
 (which finds the Tart guest from `~/.soren/vm.json`).
 
+## Simulator screenshots
+
+`hank shots` drives iPhone/iPad simulators the same way: a target may carry `"install": "/path/App.app"`,
+and `launch` takes a bundle id plus launch arguments (`"com.x -route home -AppleLanguages (de)"`,
+always a fresh process). `prepare_shots` gives the 9:41 status bar, full battery and light/dark.
+`boot` waits (default 10 minutes, `HANK_BOOT_WAIT`) for a free `sim` slot instead of failing, and the
+slot count can be raised for one run with `HANK_CAP_SIM=4`.
+
+The shared capture scripts (`screenshots/capture-lib.sh`) take a Hank `sim` slot for the life of the
+script, so capture runs, Soren suites and agents share one admission limit. Their per-app guards (status-bar
+breadcrumb OCR, frame-settle checks, system-language switching) are not in `hank shots` yet, so the app
+scripts keep driving `simctl` for the actual capture.
+
 ## Develop
 
 ```sh

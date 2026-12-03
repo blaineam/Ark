@@ -136,9 +136,18 @@ impl Hank {
             "boot" => {
                 let (arm, id) = self.resolve(&s("device")?)?;
                 let class = arm.class();
-                let used = arm.occupied()?;
-                if used >= self.sched.cap(class) && !self.is_running(arm, &id) {
-                    return Err(Error::Busy(format!("{used} `{class}` device(s) already booted, capacity {} (shut one down or raise it in ~/.hank/config.json)", self.sched.cap(class))));
+                // Wait for capacity instead of failing: other sessions' devices come and go.
+                let wait = Duration::from_secs(std::env::var("HANK_BOOT_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(600));
+                let t0 = std::time::Instant::now();
+                loop {
+                    let used = arm.occupied()?;
+                    if used < self.sched.cap(class) || self.is_running(arm, &id) {
+                        break;
+                    }
+                    if t0.elapsed() >= wait {
+                        return Err(Error::Busy(format!("{used} `{class}` device(s) already booted, capacity {} after waiting {}s (shut one down or raise it in ~/.hank/config.json)", self.sched.cap(class), wait.as_secs())));
+                    }
+                    std::thread::sleep(Duration::from_secs(2));
                 }
                 let _lease = self.sched.acquire("boot", &format!("boot {}:{id}", arm.name()), Duration::from_secs(600), true)?;
                 let new = arm.boot(&id)?;

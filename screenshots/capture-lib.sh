@@ -50,7 +50,29 @@ sys.exit('device type \"$name\" not found')
 	echo "$udid"
 }
 
+# Capacity slot from Hank's scheduler, held for the life of the calling script (freed within seconds of
+# its exit, however it ends), so capture runs share one admission limit with Soren and agents
+# (`hank status`). A limiter only: no Hank binary, CAP_NO_HANK=1 or no slot within CAP_HANK_WAIT seconds
+# (default 3600) and the capture just runs.
+cap_hank_slot() {
+	[ -n "${CAP_HANK_SLOT:-}" ] || [ -n "${CAP_NO_HANK:-}" ] && return 0
+	local bin="${HANK_BIN:-$CAPTURE_LIB_DIR/../hank/target/release/hank}"
+	[ -x "$bin" ] || return 0
+	local f="${TMPDIR:-/tmp}/.cap-hank-slot-$$" n=0
+	: >"$f"
+	"$bin" lease sim --wait "${CAP_HANK_WAIT:-3600}" -- sh -c "echo HANK_LEASED; while kill -0 $$ 2>/dev/null; do sleep 2; done" >"$f" 2>&1 &
+	local pid=$!
+	until grep -q HANK_LEASED "$f" 2>/dev/null; do
+		if ! kill -0 "$pid" 2>/dev/null; then echo "  (no hank sim slot: $(tr '\n' ' ' <"$f"); capturing without one)" >&2; break; fi
+		[ "$n" -gt 0 ] && [ $((n % 30)) -eq 0 ] && echo "  waiting for a hank sim slot ($(tr '\n' ' ' <"$f"))" >&2
+		sleep 1; n=$((n + 1))
+	done
+	rm -f "$f"
+	CAP_HANK_SLOT=1
+}
+
 cap_boot() {
+	cap_hank_slot
 	local udid="$1"
 	local state
 	state=$(xcrun simctl list devices -j | python3 -I -c "

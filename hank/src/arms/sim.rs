@@ -49,6 +49,11 @@ pub fn parse_devices(json: &str) -> Result<Vec<Device>> {
     Ok(out)
 }
 
+/// Split `bundle arg arg...` on whitespace (arguments are passed straight to simctl, never to a shell).
+fn split_launch(app: &str) -> Vec<&str> {
+    app.split_whitespace().collect()
+}
+
 fn sc(args: &[&str], t: Duration) -> Result<String> {
     let mut full = vec!["simctl"];
     full.extend_from_slice(args);
@@ -72,7 +77,7 @@ impl Arm for Sim {
         parse_devices(&sc(&["list", "devices", "-j"], T)?)
     }
     fn boot(&self, id: &str) -> Result<String> {
-        let o = run("xcrun", &["simctl", "boot", id], T)?;
+        let o = run("xcrun", &["simctl", "boot", id], Duration::from_secs(240))?;
         // 149 = already booted (Unable to boot device in current state: Booted)
         if o.code != 0 && !o.stderr.contains("current state: Booted") {
             return fail(format!("simctl boot {id}: {}", o.stderr.trim()));
@@ -98,8 +103,12 @@ impl Arm for Sim {
     fn install(&self, id: &str, path: &str) -> Result<()> {
         sc(&["install", id, path], Duration::from_secs(180)).map(|_| ())
     }
+    /// `app` is a bundle id, optionally followed by launch arguments: `com.x -route home -AppleLanguages (de)`.
     fn launch(&self, id: &str, app: &str) -> Result<()> {
-        sc(&["launch", id, app], T).map(|_| ())
+        // Always a fresh process: launching a running app only foregrounds it and drops the arguments.
+        let mut a = vec!["launch", "--terminate-running-process", id];
+        a.extend(split_launch(app));
+        sc(&a, T).map(|_| ())
     }
     fn terminate(&self, id: &str, app: &str) -> Result<()> {
         sc(&["terminate", id, app], T).map(|_| ())
@@ -130,6 +139,11 @@ impl Arm for Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn launch_arguments_split_on_whitespace() {
+        assert_eq!(split_launch("com.x -route home -AppleLanguages (de)"), vec!["com.x", "-route", "home", "-AppleLanguages", "(de)"]);
+        assert_eq!(split_launch("com.x"), vec!["com.x"]);
+    }
     #[test]
     fn parses_simctl_json() {
         let j = r#"{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-18-0":[
