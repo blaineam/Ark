@@ -171,6 +171,8 @@ the guest must meet the same contract as above (user `soren`, key, passwordless 
 vm: { tartName: 'soren' }          // or SOREN_VM_TART=soren; provider 'tart' is chosen automatically
 ```
 
+To switch every `vm: true` suite at once without editing a project, create `~/.soren/vm.json`: `{ "provider": "tart", "tartName": "soren" }` (a suite's own `vm` object and the `SOREN_VM_*` env vars still win).
+
 Soren runs `tart list`, starts the guest detached with `tart run --no-graphics <name>` if it is stopped, takes its IP
 from `tart ip`, and waits for SSH. The guest is left running.
 

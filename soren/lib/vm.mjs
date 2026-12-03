@@ -23,14 +23,21 @@ const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;   // POSIX single-qu
 
 // ---- config ---------------------------------------------------------------------------------------
 
+// Per-user defaults, ~/.soren/vm.json: { "provider": "tart", "tartName": "soren", "user": "admin" }. They sit below a
+// suite's own `vm` object and below the SOREN_VM_* env vars, so one file switches every `vm: true` suite at once.
+function userVmDefaults(home) {
+  try { const v = JSON.parse(readFileSync(join(home, '.soren', 'vm.json'), 'utf8')); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+
 // suite.vm: true | { host, user, key, connectTimeoutS, timeoutMs, lockTimeoutMs, keepRuns, hostnameHint, bridge }.
 // An explicit suite value wins over env, env wins over the default.
 export function resolveVmConfig(vm, env = process.env, home = homedir()) {
   const o = vm && typeof vm === 'object' ? vm : {};
-  const provider = o.provider || env.SOREN_VM_PROVIDER || ((o.tartName || env.SOREN_VM_TART) ? 'tart' : 'utm');
+  const u = userVmDefaults(home);
+  const provider = o.provider || env.SOREN_VM_PROVIDER || ((o.tartName || env.SOREN_VM_TART) ? 'tart' : (u.provider || (u.tartName ? 'tart' : 'utm')));
   return {
     host: o.host || env.SOREN_VM_HOST || '',                       // '' → autodiscover
-    user: o.user || env.SOREN_VM_USER || (provider === 'tart' ? 'admin' : 'soren'),   // Tart's stock images use `admin`
+    user: o.user || env.SOREN_VM_USER || u.user || (provider === 'tart' ? 'admin' : 'soren'),   // Tart's stock images use `admin`
     key: o.key || env.SOREN_VM_KEY || join(home, '.ssh', 'soren_vm_ed25519'),
     connectTimeoutS: o.connectTimeoutS || 10,
     timeoutMs: o.timeoutMs || 90 * 60_000,                         // whole guest test run
@@ -40,7 +47,7 @@ export function resolveVmConfig(vm, env = process.env, home = homedir()) {
     bridge: o.bridge || 'bridge100',
     autoStart: o.autoStart !== false,                              // start the UTM guest when it's down
     provider,                                                      // 'utm' | 'tart'
-    tartName: o.tartName || env.SOREN_VM_TART || 'soren',          // Tart VM name (tart list)
+    tartName: o.tartName || env.SOREN_VM_TART || u.tartName || 'soren',          // Tart VM name (tart list)
     utmName: o.utmName || env.SOREN_VM_UTM || '^(soren|macos)$',   // UTM VM name (regex, case-insensitive); the guest is called "macOS" in UTM
     bootTimeoutMs: o.bootTimeoutMs || 4 * 60_000,                  // start → SSH answering
     dismissDialogs: o.dismissDialogs !== false,   // press Allow on macOS permission prompts during a run (see watcherScript)

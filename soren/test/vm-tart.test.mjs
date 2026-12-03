@@ -1,4 +1,7 @@
 import test from 'node:test';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { ensureHostStartingVm, parseTartList, resolveVmConfig, unreachableMessage } from '../lib/vm.mjs';
 
@@ -65,4 +68,15 @@ test('autoStart:false never touches tart', async () => {
   let ran = 0;
   const r = await ensureHostStartingVm(cfgFor({ autoStart: false }), { run: () => { ran++; return { status: 0, stdout: '[]' }; }, ensure: fakeEnsure(99) });
   assert.ok(r.error); assert.equal(ran, 0);
+});
+
+test('~/.soren/vm.json switches every vm suite to Tart, below env and the suite itself', () => {
+  const home = mkdtempSync(join(tmpdir(), 'soren-vmjson-')); mkdirSync(join(home, '.soren'));
+  writeFileSync(join(home, '.soren', 'vm.json'), JSON.stringify({ provider: 'tart', tartName: 'qa-guest' }));
+  const c = resolveVmConfig(true, {}, home);
+  assert.equal(c.provider, 'tart'); assert.equal(c.tartName, 'qa-guest'); assert.equal(c.user, 'admin');
+  assert.equal(resolveVmConfig({ provider: 'utm' }, {}, home).provider, 'utm', 'the suite wins');
+  assert.equal(resolveVmConfig(true, { SOREN_VM_TART: 'other' }, home).tartName, 'other', 'env wins over the file');
+  writeFileSync(join(home, '.soren', 'vm.json'), '{broken');
+  assert.equal(resolveVmConfig(true, {}, home).provider, 'utm', 'a broken file changes nothing');
 });
