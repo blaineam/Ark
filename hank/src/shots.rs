@@ -3,7 +3,7 @@
 //! pipeline read) plus `manifest.json`.
 //!
 //! {"locale":"en-US","targets":[{"key":"iphone-6.9","device":"sim:UDID","appearance":"light","boot":true}],
-//!  (a target may also carry `"language":{"lang":"de","locale":"de_DE"}` and a `"guard"` object/false for
+//!  (a target may also carry its own `"scenes"`, `"seed":[{domain,key,kind,value}]`, `"language":{"lang":"de","locale":"de_DE"}` and a `"guard"` object/false for
 //!  the status-bar guard, on by default for simulators; a scene may carry `"settle": true` to wait for a still frame;
 //!  a target may also carry `"install": "/path/App.app"`)
 //!  "scenes":[{"name":"home","steps":[{"do":"open_url","url":"myapp://home"},{"do":"wait","ms":800}]}]}
@@ -26,7 +26,13 @@ pub fn file_name(index: usize, scene: &str) -> String {
 }
 
 fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
+    // a target may carry its own `scenes` (e.g. per-locale launch arguments)
+    let scenes: &[Value] = t["scenes"].as_array().map(Vec::as_slice).unwrap_or(scenes);
     let key = t["key"].as_str().unwrap_or("device").to_string();
+    // a key may nest (`iphone-6.9/de-DE`) but never climb out of the output folder
+    if key.is_empty() || key.starts_with('/') || key.split('/').any(|p| p.is_empty() || p == "..") {
+        return vec![json!({"key": key, "scene": "(key)", "ok": false, "error": "`key` is a relative folder like iphone-6.9 or iphone-6.9/de-DE"})];
+    }
     let mut dev = t["device"].as_str().unwrap_or("").to_string();
     let mut rows = Vec::new();
     let fail_row = |scene: &str, e: String| json!({"key": key, "scene": scene, "ok": false, "error": e});
@@ -47,6 +53,14 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
     if let Some(app) = t["install"].as_str() {
         if let Err(e) = h.exec("install", &json!({"device": dev, "path": app})) {
             rows.push(fail_row("(install)", e.to_string()));
+            return rows;
+        }
+    }
+    // `seed`: preferences written before the first scene, e.g. [{"domain":"com.x","key":"music","kind":"bool","value":"false"}]
+    for sd in t["seed"].as_array().into_iter().flatten() {
+        let a = json!({"device": dev, "domain": sd["domain"], "key": sd["key"], "kind": sd["kind"], "value": sd["value"].as_str().map(str::to_string).unwrap_or_else(|| sd["value"].to_string())});
+        if let Err(e) = h.exec("defaults_write", &a) {
+            rows.push(fail_row("(seed)", e.to_string()));
             return rows;
         }
     }
@@ -156,8 +170,17 @@ pub fn run(h: &Hank, spec: &Value, out: &Path) -> Result<(bool, Value)> {
         None => out.to_path_buf(),
     };
     std::fs::create_dir_all(&base)?;
+    // Targets on the same device take turns (a language change reboots it); different devices run in parallel.
+    let mut groups: Vec<(String, Vec<&Value>)> = Vec::new();
+    for t in targets {
+        let d = t["device"].as_str().unwrap_or("").to_string();
+        match groups.iter_mut().find(|(g, _)| *g == d) {
+            Some((_, v)) => v.push(t),
+            None => groups.push((d, vec![t])),
+        }
+    }
     let rows: Vec<Value> = thread::scope(|s| {
-        let hs: Vec<_> = targets.iter().map(|t| s.spawn(|| target(h, t, &scenes, &base))).collect();
+        let hs: Vec<_> = groups.iter().map(|(_, ts)| s.spawn(|| ts.iter().flat_map(|t| target(h, t, &scenes, &base)).collect::<Vec<Value>>())).collect();
         hs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
     });
     let ok = rows.iter().all(|r| r["ok"] == true);
@@ -179,6 +202,17 @@ mod tests {
         let h = Hank::new();
         assert!(run(&h, &json!({}), &std::env::temp_dir()).is_err());
         assert!(run(&h, &json!({"targets":[{}],"scenes":[]}), &std::env::temp_dir()).is_err());
+    }
+    #[test]
+    fn keys_may_nest_but_not_climb() {
+        let h = Hank::new();
+        let out = std::env::temp_dir().join(format!("hank-shots-key-{}", std::process::id()));
+        for bad in ["../x", "/abs", "a//b", ""] {
+            let spec = json!({"targets":[{"key":bad,"device":"web:nonexistent","prepare":false}],"scenes":[{"name":"a","steps":[]}]});
+            let (ok, m) = run(&h, &spec, &out).unwrap();
+            assert!(!ok);
+            assert_eq!(m["shots"][0]["scene"], "(key)", "{bad}");
+        }
     }
     #[test]
     fn failing_scene_is_reported_not_hidden() {

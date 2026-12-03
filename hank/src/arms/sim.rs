@@ -156,6 +156,20 @@ impl Arm for Sim {
         let all: Vec<&str> = out.lines().collect();
         Ok(all[all.len().saturating_sub(lines)..].join("\n"))
     }
+    fn defaults_write(&self, id: &str, domain: &str, key: &str, kind: &str, value: &str) -> Result<()> {
+        let ok = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+        if !ok(domain) || !ok(key) {
+            return fail("domain and key are letters, digits, dot, dash, underscore");
+        }
+        let flag = match kind {
+            "bool" => "-bool",
+            "int" => "-int",
+            "float" => "-float",
+            "string" | "" => "-string",
+            _ => return fail("kind is bool, int, float or string"),
+        };
+        sc(&["spawn", id, "defaults", "write", domain, key, flag, value], T).map(|_| ())
+    }
     /// Simulator-wide language: system chrome (sheets, alerts) follows the device, not the app's launch
     /// arguments. A change needs a reboot to land, and a reboot can drop the appearance and status-bar
     /// overrides, so both are put back.

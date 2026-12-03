@@ -240,6 +240,10 @@ script, so capture runs, Soren suites and agents share one admission limit.
 - **System language:** a target with `"language": {"lang": "de", "locale": "de_DE"}` (or the `set_language` verb)
   sets the simulator's language, reboots it and restores the status bar and appearance.
 
+Other target options: `"scenes"` (a per-target scene list, e.g. per-locale launch arguments), `"seed": [{"domain",
+"key","kind","value"}]` (preferences written before the first scene, also the `defaults_write` verb) and a nested
+`key` such as `iphone-6.9/de-DE` for the locale folders. Targets on the same device run one after another.
+
 Not ported: the per-app OCR allow-lists and the Duo (two-display) capture stay in `screenshots/capture-lib.sh`.
 
 ## Develop
