@@ -53,6 +53,21 @@ fn apply_seed(h: &Hank, dev: &str, seed: &Value, domain: &str) -> Result<()> {
     Ok(())
 }
 
+/// Per-locale placeholders: `"localeVars": {"default": {"bible": "ASV"}, "de-DE": {"bible": "LUT1912"}}` makes `{bible}`
+/// in a scene mean the locale's value (the base set uses `default`).
+fn locale_vars(t: &Value, code: Option<&str>) -> Vec<(String, String)> {
+    let mut m: Vec<(String, String)> = Vec::new();
+    for src in [Some("default"), code] {
+        if let Some(o) = src.and_then(|k| t["localeVars"][k].as_object()) {
+            for (k, v) in o {
+                m.retain(|(n, _)| n != k);
+                m.push((k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())));
+            }
+        }
+    }
+    m
+}
+
 struct LocaleSet {
     code: Option<String>,
     args: String,
@@ -207,7 +222,37 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
     }
     // `guardLocales: false` turns the status-bar guard off for the localized sets only (its clock grammar is English)
     let guard = if set.code.is_some() && t["guardLocales"].as_bool() == Some(false) { None } else { guard.clone() };
-    let scenes_l: Vec<Value> = scenes.iter().map(|sc| serde_json::from_str(&sc.to_string().replace("{locale_args}", &set.args)).unwrap_or_else(|_| sc.clone())).collect();
+    let vars = locale_vars(t, set.code.as_deref());
+    // `beforeSet`: a shell command run before each locale set (needs `hank shots --allow-commands`), with HANK_LOCALE,
+    // HANK_KEY, HANK_DEVICE, HANK_UDID and HANK_VAR_<name> in its environment, e.g. to put a per-locale file in the app container
+    if let Some(cmd) = t["beforeSet"].as_str() {
+        if std::env::var("HANK_ALLOW_COMMANDS").as_deref() != Ok("1") {
+            rows.push(json!({"key": key_l, "scene": "(beforeSet)", "ok": false, "error": "this scenes file runs a command: pass --allow-commands to hank shots"}));
+            continue;
+        }
+        let mut c = std::process::Command::new("sh");
+        c.args(["-c", cmd]).env("HANK_LOCALE", set.code.clone().unwrap_or_else(|| "base".into())).env("HANK_KEY", &key_l).env("HANK_DEVICE", &dev).env("HANK_UDID", dev.trim_start_matches("sim:"));
+        for (k, v) in &vars {
+            c.env(format!("HANK_VAR_{k}"), v);
+        }
+        match c.status() {
+            Ok(st) if st.success() => {}
+            other => {
+                rows.push(json!({"key": key_l, "scene": "(beforeSet)", "ok": false, "error": format!("command failed: {other:?}")}));
+                continue;
+            }
+        }
+    }
+    let scenes_l: Vec<Value> = scenes
+        .iter()
+        .map(|sc| {
+            let mut text = sc.to_string().replace("{locale_args}", &set.args);
+            for (k, v) in &vars {
+                text = text.replace(&format!("{{{k}}}"), v);
+            }
+            serde_json::from_str(&text).unwrap_or_else(|_| sc.clone())
+        })
+        .collect();
     for (i, sc) in scenes_l.iter().enumerate() {
         let name = sc["name"].as_str().unwrap_or("scene");
         if let Some(a) = sc["appearance"].as_str() {
@@ -279,13 +324,14 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                         continue;
                     }
                 }
-                let mut verdict = guards::verify_statusbar(&png, sb);
+                let check = |p: &[u8]| if sb.watch_face { guards::verify_watch_app(p) } else { guards::verify_statusbar(p, sb) };
+                let mut verdict = check(&png);
                 if matches!(&verdict, Err(crate::util::Error::Msg(_))) {
                     // transient states (an activity pill's counter, a not-yet-propagated override) clear in seconds
                     thread::sleep(std::time::Duration::from_secs(4));
                     if let Ok(p) = grab() {
                         png = p;
-                        verdict = guards::verify_statusbar(&png, sb);
+                        verdict = check(&png);
                     }
                 }
                 match verdict {
@@ -392,6 +438,15 @@ mod tests {
         assert_eq!(v[0]["domain"], "com.x");
         assert_eq!(v[0]["value"], "true");
         assert!(seed_entries(&json!(null), "x").is_empty());
+    }
+    #[test]
+    fn locale_vars_layer_default_then_locale() {
+        let t = json!({"localeVars": {"default": {"bible": "ASV", "x": "1"}, "de-DE": {"bible": "LUT1912"}}});
+        let base = locale_vars(&t, None);
+        assert!(base.contains(&("bible".into(), "ASV".into())));
+        let de = locale_vars(&t, Some("de-DE"));
+        assert!(de.contains(&("bible".into(), "LUT1912".into())) && de.contains(&("x".into(), "1".into())));
+        assert!(!de.contains(&("bible".into(), "ASV".into())));
     }
     #[test]
     fn base_args_follow_the_template() {

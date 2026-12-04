@@ -253,6 +253,11 @@ the base set explicit language arguments; `"guardLocales": false` turns the stat
 `"afterLanguage": [steps]` runs after each system-language reboot (warm a heavy first launch); the simulator's language is put
 back after localized sets; and `"guard": {"island": true}` waits out a Dynamic Island drawn as a black pill.
 
+Watch simulators: a target with `"guard": {"watchFace": true}` refuses a frame that shows the watch FACE (a missed launch;
+OCR of an over-large clock) instead of checking a status bar. `"localeVars": {"default": {"bible": "ASV"}, "de-DE": {...}}`
+fills `{bible}` in scenes per locale, and `"beforeSet": "<command>"` runs before each locale set (HANK_LOCALE, HANK_KEY,
+HANK_UDID, HANK_VAR_<name> in its environment) only when `hank shots --allow-commands` is given.
+
 Other target options: `"scenes"` (a per-target scene list, e.g. per-locale launch arguments), `"seed": [{"domain",
 "key","kind","value"}]` (preferences written before the first scene, also the `defaults_write` verb) and a nested
 `key` such as `iphone-6.9/de-DE` for the locale folders. Targets on the same device run one after another.

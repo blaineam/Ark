@@ -60,6 +60,9 @@ fn split_launch(app: &str) -> Vec<&str> {
     app.split_whitespace().collect()
 }
 
+/// A launch on a loaded host (a watch simulator especially) can take well over a minute.
+const LAUNCH_T: Duration = Duration::from_secs(180);
+
 fn sc(args: &[&str], t: Duration) -> Result<String> {
     let mut full = vec!["simctl"];
     full.extend_from_slice(args);
@@ -151,7 +154,7 @@ impl Arm for Sim {
         a.extend(split_launch(app));
         // Something else shut the device down mid-run (another session's `simctl shutdown all`): wait out
         // a shutdown in progress, boot it again and retry (up to 3 times) rather than failing the scene set.
-        let mut last = sc(&a, T);
+        let mut last = sc(&a, LAUNCH_T);
         for _ in 0..3 {
             match &last {
                 Err(e) if is_shutdown_state(&e.to_string()) => {
@@ -160,7 +163,7 @@ impl Arm for Sim {
                         last = Err(b);
                         continue;
                     }
-                    last = sc(&a, T);
+                    last = sc(&a, LAUNCH_T);
                 }
                 _ => break,
             }
@@ -215,7 +218,9 @@ impl Arm for Sim {
         sc(&["spawn", id, "defaults", "write", "-g", "AppleLocale", "-string", locale], T)?;
         let _ = run("xcrun", &["simctl", "shutdown", id], T);
         self.boot(id)?;
-        self.prepare_shots(id, if appearance == "light" || appearance == "dark" { Some(appearance.as_str()) } else { None })
+        // watchOS simulators refuse status-bar overrides: best effort (the status-bar guard still checks iOS frames)
+        let _ = self.prepare_shots(id, if appearance == "light" || appearance == "dark" { Some(appearance.as_str()) } else { None });
+        Ok(())
     }
     fn prepare_shots(&self, id: &str, appearance: Option<&str>) -> Result<()> {
         sc(

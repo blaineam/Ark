@@ -14,6 +14,7 @@ use std::thread;
 use std::time::Duration;
 
 const GUARD_SRC: &str = include_str!("../guest/ios/statusbar-guard.swift");
+const WATCH_SRC: &str = include_str!("../guest/ios/watch-face-check.swift");
 
 #[derive(Clone, Debug)]
 pub struct StatusBar {
@@ -23,11 +24,13 @@ pub struct StatusBar {
     pub allow: Option<String>,
     /// Also wait out a Dynamic Island drawn as a solid black pill (a live system activity).
     pub island: bool,
+    /// A watch simulator: refuse a frame showing the watch FACE (a missed launch) instead of OCRing a status bar.
+    pub watch_face: bool,
 }
 
 impl Default for StatusBar {
     fn default() -> Self {
-        StatusBar { time: "9:41".into(), strip: 0.06, app_name: None, allow: None, island: false }
+        StatusBar { time: "9:41".into(), strip: 0.06, app_name: None, allow: None, island: false, watch_face: false }
     }
 }
 
@@ -40,6 +43,7 @@ impl StatusBar {
             app_name: v["appName"].as_str().map(str::to_string),
             allow: v["allow"].as_str().map(str::to_string),
             island: v["island"].as_bool().unwrap_or(false),
+            watch_face: v["watchFace"].as_bool().unwrap_or(false),
         }
     }
 }
@@ -57,6 +61,37 @@ fn guard_bin() -> Result<PathBuf> {
         run_ok("swiftc", &["-O", &src.to_string_lossy(), "-o", &bin.to_string_lossy()], Duration::from_secs(300))?;
     }
     Ok(bin)
+}
+
+fn compiled_helper(name: &str, src: &str) -> Result<PathBuf> {
+    let dir = home().join(".hank/bin");
+    fs::create_dir_all(&dir)?;
+    let bin = dir.join(name);
+    let sp = dir.join(format!("{name}.swift"));
+    if fs::read_to_string(&sp).ok().as_deref() != Some(src) || !bin.is_file() {
+        if which("swiftc").is_none() {
+            return Err(Error::Unsupported(format!("{name} needs swiftc (Xcode command line tools)")));
+        }
+        fs::write(&sp, src)?;
+        run_ok("swiftc", &["-O", &sp.to_string_lossy(), "-o", &bin.to_string_lossy()], Duration::from_secs(300))?;
+    }
+    Ok(bin)
+}
+
+/// Ok when a watch capture shows the app. A missed launch captures the watch FACE, whose time is the largest
+/// text on screen (the app only shows a small status-bar clock): refused when a time-like string is over 12% tall.
+pub fn verify_watch_app(png: &[u8]) -> Result<()> {
+    let bin = compiled_helper("watch-face-check", WATCH_SRC)?;
+    let tmp = std::env::temp_dir().join(format!("hank-wf-{}-{}.png", std::process::id(), png.len()));
+    fs::write(&tmp, png)?;
+    let out = run(&bin.to_string_lossy(), &[&tmp.to_string_lossy()], Duration::from_secs(60));
+    let _ = fs::remove_file(&tmp);
+    let out = out?;
+    match out.code {
+        0 => Ok(()),
+        1 => fail(format!("watch face instead of the app: {}", out.stderr.trim())),
+        c => Err(Error::Unsupported(format!("watch check exited {c}: {}", out.stderr.trim()))),
+    }
 }
 
 /// Ok when the frame's status bar is clean. Err(Msg) names the leak; Err(Unsupported) means the

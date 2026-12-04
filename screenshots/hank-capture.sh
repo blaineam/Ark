@@ -13,12 +13,23 @@
 # A dedicated simulator is "<name>|<device type id or name>:<key>" (created on the newest iOS runtime if missing).
 # Optional: ERASE_FIRST=1 (erase each device before the run), FOREIGN_APPS_CHECK=1 (fail if any other app is installed),
 # a function hank_build_install "<udid>" "<key>" replacing the default build+install, and a function hank_pre_scenes "<udid>" "<key>" the app may define, called after install (e.g. to seed files).
+# Optional: HANK_SHOTS_ARGS=--allow-commands (needed when the scenes file has a `beforeSet` command)
 # Optional: BUILD_SDK=none (an app with an embedded watch app), OUT_DIR (default screenshots), DERIVED_PREFIX, XCODEGEN=1, UNINSTALL_FIRST=1, DEVICE_TYPES (see below).
 # Environment as before: CAP_DEVICES="iphone-6.9", CAP_LOCALES=big8|"de-DE fr-FR" (exposed to the file as ${HANK_LOCALES}).
 # KEEP_BOOTED=1 leaves the simulators running.
 
 # shellcheck disable=SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/capture-lib.sh"
+
+# hank_pick_runtime <iOS|watchOS> -> identifier of the newest available runtime for that platform
+hank_pick_runtime() {
+	xcrun simctl list runtimes -j | python3 -c "
+import json, sys
+rs = [r for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and r['name'].startswith(sys.argv[1] + ' ')]
+rs.sort(key=lambda r: [int(x) for x in r['version'].split('.')])
+print(rs[-1]['identifier'])
+" "$1"
+}
 
 # hank_resolve_own "<name>" "<device type id or name>" -> UDID of a dedicated simulator, created if missing.
 hank_resolve_own() {
@@ -38,7 +49,8 @@ for t in json.load(sys.stdin)['devicetypes']:
         print(t['identifier']); sys.exit(0)
 sys.exit('no device type ' + sys.argv[1])
 " "$dtype") || return 1
-		udid=$(xcrun simctl create "$name" "$tid" "$(cap_pick_runtime)")
+		local platform=iOS; [[ "$tid" == *Watch* ]] && platform=watchOS
+		udid=$(xcrun simctl create "$name" "$tid" "$(hank_pick_runtime "$platform")")
 	fi
 	echo "$udid"
 }
@@ -84,10 +96,10 @@ hank_capture() {
 	done
 	[ ${#udids[@]} -gt 0 ] || { echo "no device selected (CAP_DEVICES)" >&2; return 2; }
 
-	export HANK_LOCALES="$(cap_locales)"
+	export HANK_LOCALES="${HANK_LOCALES:-$(cap_locales)}"
 	local rc=0
 	echo ""; echo "==> hank shots"
-	"$hank" shots "$root/$SCENES_FILE" --out "$out" || rc=$?
+	"$hank" shots "$root/$SCENES_FILE" --out "$out" ${HANK_SHOTS_ARGS:-} || rc=$?
 	if [ "${KEEP_BOOTED:-0}" != "1" ]; then for udid in "${udids[@]}"; do xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; done; fi
 	echo ""; echo "==> Raw captures in $out (manifest.json lists every frame)"
 	return $rc

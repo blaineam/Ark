@@ -198,6 +198,10 @@ fn lease(rest: &[String]) -> ExitCode {
 
 fn shots_cmd(rest: &[String]) -> ExitCode {
     let mut rest = rest.to_vec();
+    if let Some(i) = rest.iter().position(|a| a == "--allow-commands") {
+        rest.remove(i);
+        std::env::set_var("HANK_ALLOW_COMMANDS", "1");
+    }
     let out = flag(&mut rest, "--out").unwrap_or_else(|| "screenshots".into());
     let Some(file) = rest.first() else {
         eprintln!("hank shots: needs a scenes file");
