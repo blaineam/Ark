@@ -55,6 +55,29 @@ fn is_shutdown_state(msg: &str) -> bool {
     msg.contains("current state: Shutdown") || msg.contains("current state: Shutting Down")
 }
 
+/// `simctl spawn` against a device that was torn down under load fails with a launch-host error (code 3) or a shutdown state.
+fn is_spawn_lost(msg: &str) -> bool {
+    is_shutdown_state(msg) || msg.contains("SimLaunchHostService") || msg.contains("Unable to boot") || msg.contains("not booted")
+}
+
+/// Run a `simctl spawn` command; when the device was lost, boot it again and retry (up to 3 times).
+fn spawn_retry(id: &str, args: &[&str]) -> Result<String> {
+    let mut last = None;
+    for n in 0..3 {
+        match sc(args, T) {
+            Ok(o) => return Ok(o),
+            Err(e) if is_spawn_lost(&e.to_string()) => {
+                last = Some(e);
+                let _ = run("xcrun", &["simctl", "boot", id], Duration::from_secs(240));
+                let _ = run("xcrun", &["simctl", "bootstatus", id, "-b"], Duration::from_secs(240));
+                std::thread::sleep(Duration::from_secs(3 * (n + 1)));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.unwrap())
+}
+
 /// Split `bundle arg arg...` on whitespace (arguments are passed straight to simctl, never to a shell).
 fn split_launch(app: &str) -> Vec<&str> {
     app.split_whitespace().collect()
@@ -213,7 +236,7 @@ impl Arm for Sim {
             "string" | "" => "-string",
             _ => return fail("kind is bool, int, float or string"),
         };
-        sc(&["spawn", id, "defaults", "write", domain, key, flag, value], T).map(|_| ())
+        spawn_retry(id, &["spawn", id, "defaults", "write", domain, key, flag, value]).map(|_| ())
     }
     /// Simulator-wide language: system chrome (sheets, alerts) follows the device, not the app's launch
     /// arguments. A change needs a reboot to land, and a reboot can drop the appearance and status-bar
@@ -223,8 +246,8 @@ impl Arm for Sim {
             return fail("language is like `de` or `zh-Hans`, locale like `de_DE`");
         }
         let appearance = sc(&["ui", id, "appearance"], T).map(|s| s.trim().to_string()).unwrap_or_default();
-        sc(&["spawn", id, "defaults", "write", "-g", "AppleLanguages", "-array", lang], T)?;
-        sc(&["spawn", id, "defaults", "write", "-g", "AppleLocale", "-string", locale], T)?;
+        spawn_retry(id, &["spawn", id, "defaults", "write", "-g", "AppleLanguages", "-array", lang])?;
+        spawn_retry(id, &["spawn", id, "defaults", "write", "-g", "AppleLocale", "-string", locale])?;
         let _ = run("xcrun", &["simctl", "shutdown", id], T);
         self.boot(id)?;
         // watchOS simulators refuse status-bar overrides: best effort (the status-bar guard still checks iOS frames)
@@ -259,6 +282,8 @@ mod tests {
         assert!(is_shutdown_state("Unable to lookup in current state: Shutting Down"));
         assert!(is_shutdown_state("x current state: Shutdown"));
         assert!(!is_shutdown_state("current state: Booted"));
+        assert!(is_spawn_lost("Underlying error (domain=com.apple.SimLaunchHostService.RequestError, code=3)"));
+        assert!(!is_spawn_lost("defaults: unknown domain"));
     }
     #[test]
     fn launch_arguments_split_on_whitespace() {
