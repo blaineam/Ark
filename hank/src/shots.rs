@@ -68,6 +68,51 @@ fn locale_vars(t: &Value, code: Option<&str>) -> Vec<(String, String)> {
     m
 }
 
+fn commands_allowed() -> bool {
+    std::env::var("HANK_ALLOW_COMMANDS").as_deref() == Ok("1")
+}
+
+/// A command running while a frame is captured (a UI-test run that holds the screen, for example). Killed on drop.
+struct Bg {
+    child: std::process::Child,
+}
+
+impl Drop for Bg {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// `{"cmd": ["xcodebuild", "test-without-building", ..., "id={udid}"], "ready": "MARKER", "timeoutS": 150}`: start the
+/// command and wait until its output contains MARKER (it must keep running until the frame is taken).
+fn start_background(spec: &Value, udid: &str) -> std::result::Result<Bg, String> {
+    let cmd: Vec<String> = spec["cmd"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(|x| x.replace("{udid}", udid)).collect()).unwrap_or_default();
+    if cmd.is_empty() {
+        return Err("`background.cmd` is a command and its arguments".into());
+    }
+    let log = std::env::temp_dir().join(format!("hank-bg-{}-{}.log", std::process::id(), udid));
+    let f = std::fs::File::create(&log).map_err(|e| e.to_string())?;
+    let f2 = f.try_clone().map_err(|e| e.to_string())?;
+    let child = std::process::Command::new(&cmd[0]).args(&cmd[1..]).stdin(std::process::Stdio::null()).stdout(f).stderr(f2).spawn().map_err(|e| format!("cannot start {}: {e}", cmd[0]))?;
+    let mut bg = Bg { child };
+    let ready = spec["ready"].as_str().unwrap_or("");
+    let limit = std::time::Duration::from_secs(spec["timeoutS"].as_u64().unwrap_or(150));
+    let t0 = std::time::Instant::now();
+    loop {
+        if ready.is_empty() || std::fs::read_to_string(&log).map(|t| t.contains(ready)).unwrap_or(false) {
+            return Ok(bg);
+        }
+        if let Ok(Some(st)) = bg.child.try_wait() {
+            return Err(format!("`{}` exited ({st}) before it printed `{ready}`", cmd[0]));
+        }
+        if t0.elapsed() > limit {
+            return Err(format!("`{}` never printed `{ready}` within {}s", cmd[0], limit.as_secs()));
+        }
+        thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
 struct LocaleSet {
     code: Option<String>,
     args: String,
@@ -265,6 +310,8 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
         let file = file_name(i, name);
         let steps: Vec<Value> = sc["steps"].as_array().cloned().unwrap_or_default();
         let min_bytes = sc["minBytes"].as_u64().or(t["minBytes"].as_u64()).unwrap_or(0) as usize;
+        let max_attempts = sc["attempts"].as_u64().or(t["attempts"].as_u64()).unwrap_or(3).max(1) as usize;
+        let want_content = sc["content"].as_bool().or(t["content"].as_bool()).unwrap_or(false);
         let settle = match &sc["settle"] {
             Value::Bool(true) => Some(guards::Settle::default()),
             Value::Object(_) => Some(guards::Settle::from_json(&sc["settle"])),
@@ -273,7 +320,15 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
         let grab = || h.exec("screenshot", &json!({"device": dev, "max": 0})).and_then(|r| r.png.ok_or_else(|| crate::util::Error::Msg("no image".into())));
         let mut result: std::result::Result<Vec<u8>, String> = Err("no attempt".into());
         // A leak that survives a settled retake is re-staged (steps run again, which relaunches the app).
-        for attempt in 0..3 {
+        for attempt in 0..max_attempts {
+            // `before`: a shell command run before each attempt (needs --allow-commands), e.g. to kill a cached extension process
+            if let Some(cmd) = sc["before"].as_str() {
+                if !commands_allowed() {
+                    result = Err("this scene runs a command: pass --allow-commands to hank shots".into());
+                    break;
+                }
+                let _ = std::process::Command::new("sh").args(["-c", cmd]).env("HANK_UDID", dev.trim_start_matches("sim:")).env("HANK_DEVICE", &dev).env("HANK_KEY", &key_l).status();
+            }
             match flow::run(h, &json!({"device": dev, "steps": steps}), &out) {
                 Ok(o) if o.ok => {}
                 Ok(o) => {
@@ -285,6 +340,21 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                     break;
                 }
             }
+            // `background`: a command that must be running (and have printed its marker) while the frame is taken
+            let _bg = match sc["background"].as_object() {
+                None => None,
+                Some(_) if !commands_allowed() => {
+                    result = Err("this scene runs a command: pass --allow-commands to hank shots".into());
+                    break;
+                }
+                Some(_) => match start_background(&sc["background"], dev.trim_start_matches("sim:")) {
+                    Ok(b) => Some(b),
+                    Err(e) => {
+                        result = Err(format!("{e} (attempt {}/{max_attempts})", attempt + 1));
+                        continue;
+                    }
+                },
+            };
             thread::sleep(std::time::Duration::from_millis(sc["settleMs"].as_u64().unwrap_or(0)));
             let frame = match &settle {
                 Some(o) => guards::settle(grab, o),
@@ -304,9 +374,13 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                     png = p;
                 }
                 if png.len() < min_bytes {
-                    result = Err(format!("frame looks blank ({} bytes, expected at least {min_bytes}) (attempt {}/3)", png.len(), attempt + 1));
+                    result = Err(format!("frame looks blank ({} bytes, expected at least {min_bytes}) (attempt {}/{max_attempts})", png.len(), attempt + 1));
                     continue;
                 }
+            }
+            if want_content && !guards::content_ok(&png).unwrap_or(true) {
+                result = Err(format!("frame is blank or a splash (no luminance variation) (attempt {}/{max_attempts})", attempt + 1));
+                continue;
             }
             if let Some(sb) = &guard {
                 if sb.island {
@@ -320,7 +394,7 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                         n += 1;
                     }
                     if guards::island_visible(&png).unwrap_or(false) {
-                        result = Err(format!("Dynamic Island never cleared (attempt {}/3)", attempt + 1));
+                        result = Err(format!("Dynamic Island never cleared (attempt {}/{max_attempts})", attempt + 1));
                         continue;
                     }
                 }
@@ -343,9 +417,48 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                         }
                     }
                     Err(e) => {
-                        result = Err(format!("{e} (attempt {}/3)", attempt + 1));
+                        result = Err(format!("{e} (attempt {}/{max_attempts})", attempt + 1));
                         continue;
                     }
+                }
+            }
+            // `region`: {"ref": "ref.png", "box": [x0,y0,x1,y1], "maxChanged": 0.0001} the box must match a verified-clean crop
+            if let Some(r) = sc["region"].as_object() {
+                let b: Vec<u32> = r.get("box").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_u64().map(|x| x as u32)).collect()).unwrap_or_default();
+                let reference = r.get("ref").and_then(Value::as_str).and_then(|p| std::fs::read(p).ok());
+                if let (4, Some(reference)) = (b.len(), reference) {
+                    let max = r.get("maxChanged").and_then(Value::as_f64).unwrap_or(0.0001);
+                    match guards::region_changed(&png, &reference, [b[0], b[1], b[2], b[3]]) {
+                        Ok(share) if share <= max => {}
+                        Ok(share) => {
+                            result = Err(format!("region differs from the reference ({:.3}% changed) (attempt {}/{max_attempts})", share * 100.0, attempt + 1));
+                            continue;
+                        }
+                        Err(e) => {
+                            result = Err(format!("region check: {e}"));
+                            continue;
+                        }
+                    }
+                } else {
+                    result = Err("`region` needs `ref` (a readable PNG) and `box` [x0,y0,x1,y1]".into());
+                    break;
+                }
+            }
+            // `burst`: take N more frames and keep the one most like the others (drops a transient spark or flash)
+            let burst = sc["burst"].as_u64().unwrap_or(0) as usize;
+            if burst > 0 {
+                let mut frames: Vec<Vec<u8>> = Vec::new();
+                for _ in 0..burst {
+                    thread::sleep(std::time::Duration::from_millis(800));
+                    if let Ok(f) = grab() {
+                        if (!want_content || guards::content_ok(&f).unwrap_or(true)) && !guard.as_ref().map(|g| g.island && guards::island_visible(&f).unwrap_or(false)).unwrap_or(false) {
+                            frames.push(f);
+                        }
+                    }
+                }
+                frames.push(png.clone());
+                if let Ok(i) = guards::medoid(&frames) {
+                    png = frames.swap_remove(i);
                 }
             }
             result = Ok(png);

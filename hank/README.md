@@ -258,6 +258,13 @@ OCR of an over-large clock) instead of checking a status bar. `"localeVars": {"d
 fills `{bible}` in scenes per locale, and `"beforeSet": "<command>"` runs before each locale set (HANK_LOCALE, HANK_KEY,
 HANK_UDID, HANK_VAR_<name> in its environment) only when `hank shots --allow-commands` is given.
 
+UI-test and quality options on a scene (or target): `"background": {"cmd": [...], "ready": "MARKER", "timeoutS": 150}`
+runs a command (a UI-test harness that holds the screen) and waits for its marker while the frame is taken, `"before"` runs a
+shell command before each attempt (both need `--allow-commands`; `{udid}` is filled in the background command),
+`"attempts"` (default 3), `"content": true` (reject a blank or splash frame), `"burst": 5` (keep the frame most like
+five more, dropping a flash), `"region": {"ref", "box": [x0,y0,x1,y1], "maxChanged"}` (the box must match a verified-clean
+crop), and the `defaults_write` kind `delete`. `terminate` of an app that is not running succeeds.
+
 Other target options: `"scenes"` (a per-target scene list, e.g. per-locale launch arguments), `"seed": [{"domain",
 "key","kind","value"}]` (preferences written before the first scene, also the `defaults_write` verb) and a nested
 `key` such as `iphone-6.9/de-DE` for the locale folders. Targets on the same device run one after another.

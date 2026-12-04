@@ -182,7 +182,12 @@ impl Arm for Sim {
         sc(&["privacy", id, if grant { "grant" } else { "revoke" }, service, app], T).map(|_| ())
     }
     fn terminate(&self, id: &str, app: &str) -> Result<()> {
-        sc(&["terminate", id, app], T).map(|_| ())
+        // an app that is not running is already terminated (simctl exits 3: "found nothing to terminate")
+        let o = run("xcrun", &["simctl", "terminate", id, app], T)?;
+        if o.code != 0 && o.code != 3 {
+            return fail(format!("simctl terminate {id} {app} exited {}: {}", o.code, o.stderr.trim()));
+        }
+        Ok(())
     }
     fn open_url(&self, id: &str, url: &str) -> Result<()> {
         sc(&["openurl", id, url], T).map(|_| ())
@@ -196,6 +201,10 @@ impl Arm for Sim {
         let ok = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
         if !ok(domain) || !ok(key) {
             return fail("domain and key are letters, digits, dot, dash, underscore");
+        }
+        if kind == "delete" {
+            let _ = run("xcrun", &["simctl", "spawn", id, "defaults", "delete", domain, key], T)?; // absent is fine
+            return Ok(());
         }
         let flag = match kind {
             "bool" => "-bool",

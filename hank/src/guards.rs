@@ -120,40 +120,26 @@ pub fn verify_statusbar(png: &[u8], o: &StatusBar) -> Result<()> {
     }
 }
 
-/// Share of pixels (0..1) whose largest channel differs by more than `delta`, from two BMP files.
+/// Share of pixels (0..1) whose largest channel differs by more than `delta`, from two BMP files
+/// (row order and 24/32-bit depth may differ between them).
 pub fn diff_share(a: &[u8], b: &[u8], delta: u8) -> Result<f64> {
-    fn parse(d: &[u8]) -> Result<(usize, usize, usize, usize, usize)> {
-        if d.len() < 54 || &d[0..2] != b"BM" {
-            return fail("not a BMP");
-        }
-        let rd32 = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
-        let off = rd32(10) as usize;
-        let w = rd32(18) as i32;
-        let h = rd32(22) as i32;
-        let bpp = u16::from_le_bytes([d[28], d[29]]) as usize;
-        if w <= 0 || h == 0 || (bpp != 24 && bpp != 32) || rd32(30) > 3 {
-            return fail("unsupported BMP");
-        }
-        Ok((off, w as usize, h.unsigned_abs() as usize, bpp / 8, (w as usize * bpp / 8).div_ceil(4) * 4))
-    }
-    let (oa, wa, ha, ba, sa) = parse(a)?;
-    let (ob, wb, hb, bb, sb) = parse(b)?;
-    if (wa, ha) != (wb, hb) {
+    let (a, b) = (Bmp::parse(a.to_vec())?, Bmp::parse(b.to_vec())?);
+    if (a.w, a.h) != (b.w, b.h) {
         return fail("frame sizes differ");
     }
-    if a.len() < oa + sa * ha || b.len() < ob + sb * hb {
+    if a.data.len() < a.off + a.stride * a.h || b.data.len() < b.off + b.stride * b.h {
         return fail("truncated BMP");
     }
     let mut changed = 0usize;
-    for y in 0..ha {
-        for x in 0..wa {
-            let (pa, pb) = (oa + y * sa + x * ba, ob + y * sb + x * bb);
-            if (0..3).any(|c| a[pa + c].abs_diff(b[pb + c]) > delta) {
+    for y in 0..a.h {
+        for x in 0..a.w {
+            let ((p0, p1, p2), (q0, q1, q2)) = (a.px(x, y), b.px(x, y));
+            if p0.abs_diff(q0) > delta || p1.abs_diff(q1) > delta || p2.abs_diff(q2) > delta {
                 changed += 1;
             }
         }
     }
-    Ok(changed as f64 / (wa * ha) as f64)
+    Ok(changed as f64 / (a.w * a.h) as f64)
 }
 
 fn quarter_bmp(png: &[u8], tag: &str) -> Result<Vec<u8>> {
@@ -244,6 +230,104 @@ pub fn settle(mut capture: impl FnMut() -> Result<Vec<u8>>, o: &Settle) -> Resul
     fail(format!("the frame never settled after {} tries (still moving more than {:.1}% of pixels)", o.tries, o.max_changed * 100.0))
 }
 
+struct Bmp {
+    w: usize,
+    h: usize,
+    bytes: usize,
+    stride: usize,
+    off: usize,
+    bottom_up: bool,
+    data: Vec<u8>,
+}
+
+impl Bmp {
+    fn parse(d: Vec<u8>) -> Result<Bmp> {
+        if d.len() < 54 || &d[0..2] != b"BM" {
+            return fail("not a BMP");
+        }
+        let rd32 = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+        let (off, w, h, bpp) = (rd32(10) as usize, rd32(18) as i32, rd32(22) as i32, u16::from_le_bytes([d[28], d[29]]) as usize);
+        if w <= 0 || h == 0 || (bpp != 24 && bpp != 32) {
+            return fail("unsupported BMP");
+        }
+        let stride = (w as usize * bpp / 8).div_ceil(4) * 4;
+        Ok(Bmp { w: w as usize, h: h.unsigned_abs() as usize, bytes: bpp / 8, stride, off, bottom_up: h > 0, data: d })
+    }
+    /// BGR of the pixel at (x, y) counted from the top.
+    fn px(&self, x: usize, y: usize) -> (u8, u8, u8) {
+        let row = if self.bottom_up { self.h - 1 - y } else { y };
+        let o = self.off + row * self.stride + x * self.bytes;
+        (self.data[o], self.data[o + 1], self.data[o + 2])
+    }
+}
+
+fn png_to_bmp(png: &[u8], tag: &str, extra: &[&str]) -> Result<Vec<u8>> {
+    let dir = std::env::temp_dir();
+    let (src, dst) = (dir.join(format!("hank-cv-{}-{tag}.png", std::process::id())), dir.join(format!("hank-cv-{}-{tag}.bmp", std::process::id())));
+    fs::write(&src, png)?;
+    let mut args: Vec<String> = vec!["-s".into(), "format".into(), "bmp".into()];
+    args.extend(extra.iter().map(|s| s.to_string()));
+    args.push(src.to_string_lossy().into_owned());
+    args.push("--out".into());
+    args.push(dst.to_string_lossy().into_owned());
+    let r: Vec<&str> = args.iter().map(String::as_str).collect();
+    let res = run_ok("sips", &r, Duration::from_secs(30));
+    let bytes = fs::read(&dst);
+    let _ = fs::remove_file(&src);
+    let _ = fs::remove_file(&dst);
+    res?;
+    Ok(bytes?)
+}
+
+/// A frame that carries real content: the luminance of the body (8%..95% of the height, below the status bar)
+/// varies (standard deviation over 12). A blank or splash frame has almost none.
+pub fn content_ok(png: &[u8]) -> Result<bool> {
+    let b = Bmp::parse(quarter_bmp(png, "content")?)?;
+    let (y0, y1) = ((b.h as f64 * 0.08) as usize, (b.h as f64 * 0.95) as usize);
+    let (mut n, mut sum, mut sum2) = (0f64, 0f64, 0f64);
+    for y in y0..y1.min(b.h) {
+        for x in 0..b.w {
+            let (bl, g, r) = b.px(x, y);
+            let l = 0.299 * r as f64 + 0.587 * g as f64 + 0.114 * bl as f64;
+            n += 1.0;
+            sum += l;
+            sum2 += l * l;
+        }
+    }
+    if n == 0.0 {
+        return Ok(false);
+    }
+    let mean = sum / n;
+    Ok((sum2 / n - mean * mean).max(0.0).sqrt() > 12.0)
+}
+
+/// Share of pixels in `box` (x0,y0,x1,y1) of the frame that differ from the same-sized reference crop at `ref_png`.
+pub fn region_changed(png: &[u8], ref_png: &[u8], b: [u32; 4]) -> Result<f64> {
+    let (x0, y0, x1, y1) = (b[0], b[1], b[2], b[3]);
+    if x1 <= x0 || y1 <= y0 {
+        return fail("`box` is [x0, y0, x1, y1]");
+    }
+    let crop = png_to_bmp(png, "regf", &["-c", &(y1 - y0).to_string(), &(x1 - x0).to_string(), "--cropOffset", &y0.to_string(), &x0.to_string()])?;
+    let reference = png_to_bmp(ref_png, "regr", &[])?;
+    diff_share(&crop, &reference, 24)
+}
+
+/// Index of the frame that differs least from the others (drops one caught with a transient flash).
+pub fn medoid(frames: &[Vec<u8>]) -> Result<usize> {
+    if frames.len() < 3 {
+        return Ok(frames.len().saturating_sub(1));
+    }
+    let bmps: Vec<Vec<u8>> = frames.iter().enumerate().map(|(i, f)| quarter_bmp(f, &format!("m{i}"))).collect::<Result<_>>()?;
+    let mut best = (0usize, f64::MAX);
+    for i in 0..bmps.len() {
+        let cost: f64 = (0..bmps.len()).filter(|j| *j != i).map(|j| diff_share(&bmps[i], &bmps[j], 24).unwrap_or(1.0)).sum();
+        if cost < best.1 {
+            best = (i, cost);
+        }
+    }
+    Ok(best.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +372,14 @@ mod tests {
         assert!(diff_share(&a, &b, 10).unwrap() > 0.99);
     }
 
+    #[test]
+    fn bmp_pixels_read_top_down() {
+        // the helper writes file row y with positive height = bottom-up, so the TOP row is the last file row
+        let b = Bmp::parse(bmp(3, 2, |x, y| [x as u8, y as u8, 7])).unwrap();
+        assert_eq!((b.w, b.h), (3, 2));
+        assert_eq!(b.px(2, 0), (2, 1, 7));
+        assert_eq!(b.px(2, 1), (2, 0, 7));
+    }
     #[test]
     fn mismatched_or_bad_bmps_are_refused() {
         assert!(diff_share(&bmp(4, 4, |_, _| [0; 3]), &bmp(5, 4, |_, _| [0; 3]), 24).is_err());
