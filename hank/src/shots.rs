@@ -25,6 +25,73 @@ pub fn file_name(index: usize, scene: &str) -> String {
     format!("{:02}-{}.png", index + 1, slug(scene))
 }
 
+struct LocaleSet {
+    code: Option<String>,
+    args: String,
+    lang: String,
+    loc: String,
+}
+
+/// ASC locale -> (AppleLanguages value, AppleLocale), the mapping the shell capture library used.
+pub fn locale_map(l: &str) -> (String, String) {
+    let (a, b) = match l {
+        "zh-Hans" => ("zh-Hans", "zh_CN".to_string()),
+        "pt-BR" => ("pt-BR", "pt_BR".to_string()),
+        "it" => ("it", "it_IT".to_string()),
+        "ja" => ("ja", "ja_JP".to_string()),
+        "ko" => ("ko", "ko_KR".to_string()),
+        _ => (l.split('-').next().unwrap_or(l), l.replace('-', "_")),
+    };
+    (a.to_string(), b)
+}
+
+const BIG8: [&str; 8] = ["de-DE", "fr-FR", "es-ES", "it", "ja", "ko", "pt-BR", "zh-Hans"];
+
+/// The English/base set (unless `"base": false`) plus one set per entry of `locales`
+/// (`"big8"`, a list, or a space-separated string). Each locale's frames go to `<key>/<locale>/`
+/// and `{locale_args}` in a scene becomes `localeArgs` (default `-AppleLanguages ({lang}) -AppleLocale {locale}`).
+fn locale_sets(t: &Value) -> Vec<LocaleSet> {
+    let tmpl = t["localeArgs"].as_str().unwrap_or("-AppleLanguages ({lang}) -AppleLocale {locale}");
+    let mut v = Vec::new();
+    if t["base"].as_bool() != Some(false) {
+        let (lang, loc) = t["language"].as_object().map(|l| (l.get("lang").and_then(Value::as_str).unwrap_or("en").to_string(), l.get("locale").and_then(Value::as_str).unwrap_or("en_US").to_string())).unwrap_or(("en".into(), "en_US".into()));
+        v.push(LocaleSet { code: None, args: String::new(), lang, loc });
+    }
+    let list: Vec<String> = match &t["locales"] {
+        Value::String(s) if s == "big8" => BIG8.iter().map(|x| x.to_string()).collect(),
+        Value::String(s) => s.split_whitespace().map(str::to_string).collect(),
+        Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+        _ => Vec::new(),
+    };
+    for l in list {
+        let (lang, loc) = locale_map(&l);
+        v.push(LocaleSet { code: Some(l), args: tmpl.replace("{lang}", &lang).replace("{locale}", &loc), lang, loc });
+    }
+    v
+}
+
+/// `${NAME}` in a scenes file becomes the environment variable NAME (an unset one is an error),
+/// so a static file can take device ids from the script that booted them.
+pub fn expand_env(text: &str) -> Result<String> {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("${") {
+        out.push_str(&rest[..i]);
+        let Some(j) = rest[i..].find('}') else { return fail("unterminated ${...} in the scenes file") };
+        let name = &rest[i + 2..i + j];
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return fail(format!("bad variable name `{name}` in ${{...}}"));
+        }
+        match std::env::var(name) {
+            Ok(v) => out.push_str(&v),
+            Err(_) => return fail(format!("the scenes file uses ${{{name}}} but it is not set")),
+        }
+        rest = &rest[i + j + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
 fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
     // a target may carry its own `scenes` (e.g. per-locale launch arguments)
     let scenes: &[Value] = t["scenes"].as_array().map(Vec::as_slice).unwrap_or(scenes);
@@ -49,11 +116,25 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
         // Arms without store-prep (browsers, VMs) simply skip it.
         let _ = h.exec("prepare_shots", &json!({"device": dev, "appearance": t["appearance"]}));
     }
+    // `uninstall`: remove an app first (a pristine container, so stale demo data cannot sidestep seeding)
+    if let Some(app) = t["uninstall"].as_str() {
+        let _ = h.exec("uninstall", &json!({"device": dev, "app": app}));
+    }
     // `install`: a built app (.app / .apk path) put on the device before the first scene.
     if let Some(app) = t["install"].as_str() {
         if let Err(e) = h.exec("install", &json!({"device": dev, "path": app})) {
             rows.push(fail_row("(install)", e.to_string()));
             return rows;
+        }
+    }
+    // `privacy`: {"app": "com.x", "grant": ["camera","photos"]} so no system dialog lands in a frame
+    if let Some(p) = t["privacy"].as_object() {
+        let app = p.get("app").and_then(Value::as_str).unwrap_or("");
+        for svc in p.get("grant").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            if let Err(e) = h.exec("privacy", &json!({"device": dev, "app": app, "service": svc})) {
+                rows.push(fail_row("(privacy)", e.to_string()));
+                return rows;
+            }
         }
     }
     // `seed`: preferences written before the first scene, e.g. [{"domain":"com.x","key":"music","kind":"bool","value":"false"}]
@@ -79,9 +160,25 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
         _ => None,
     };
     let mut guard_note = false;
-    let out = base.join(&key);
-    for (i, sc) in scenes.iter().enumerate() {
+    for set in &locale_sets(t) {
+    let key_l = match &set.code {
+        Some(c) => format!("{key}/{c}"),
+        None => key.clone(),
+    };
+    let out = base.join(&key_l);
+    // `systemLanguage`: also switch the whole simulator (system sheets and alerts follow it, not the launch arguments)
+    if t["systemLanguage"].as_bool() == Some(true) {
+        if let Err(e) = h.exec("set_language", &json!({"device": dev, "lang": set.lang, "locale": set.loc})) {
+            rows.push(json!({"key": key_l, "scene": "(language)", "ok": false, "error": e.to_string()}));
+            continue;
+        }
+    }
+    let scenes_l: Vec<Value> = scenes.iter().map(|sc| serde_json::from_str(&sc.to_string().replace("{locale_args}", &set.args)).unwrap_or_else(|_| sc.clone())).collect();
+    for (i, sc) in scenes_l.iter().enumerate() {
         let name = sc["name"].as_str().unwrap_or("scene");
+        if let Some(a) = sc["appearance"].as_str() {
+            let _ = h.exec("prepare_shots", &json!({"device": dev, "appearance": a}));
+        }
         let file = file_name(i, name);
         let steps: Vec<Value> = sc["steps"].as_array().cloned().unwrap_or_default();
         let settle = match &sc["settle"] {
@@ -150,10 +247,11 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                 let _ = std::fs::create_dir_all(&out);
                 let _ = std::fs::write(out.join(&file), &png);
                 let (w, hh) = png_dims(&png).unwrap_or((0, 0));
-                rows.push(json!({"key": key, "scene": name, "ok": true, "file": format!("{key}/{file}"), "width": w, "height": hh}));
+                rows.push(json!({"key": key_l, "scene": name, "ok": true, "file": format!("{key_l}/{file}"), "width": w, "height": hh}));
             }
-            Err(e) => rows.push(fail_row(name, e)),
+            Err(e) => rows.push(json!({"key": key_l, "scene": name, "ok": false, "error": e})),
         }
+    }
     }
     rows
 }
@@ -174,6 +272,9 @@ pub fn run(h: &Hank, spec: &Value, out: &Path) -> Result<(bool, Value)> {
     let mut groups: Vec<(String, Vec<&Value>)> = Vec::new();
     for t in targets {
         let d = t["device"].as_str().unwrap_or("").to_string();
+        if d.is_empty() {
+            continue; // `"device": "${X}"` with X empty: the caller left this target out
+        }
         match groups.iter_mut().find(|(g, _)| *g == d) {
             Some((_, v)) => v.push(t),
             None => groups.push((d, vec![t])),
@@ -202,6 +303,26 @@ mod tests {
         let h = Hank::new();
         assert!(run(&h, &json!({}), &std::env::temp_dir()).is_err());
         assert!(run(&h, &json!({"targets":[{}],"scenes":[]}), &std::env::temp_dir()).is_err());
+    }
+    #[test]
+    fn locale_sets_expand_base_plus_locales() {
+        let t = json!({"locales": "de-DE ja"});
+        let v = locale_sets(&t);
+        assert_eq!(v.len(), 3);
+        assert!(v[0].code.is_none() && v[0].args.is_empty());
+        assert_eq!(v[1].args, "-AppleLanguages (de) -AppleLocale de_DE");
+        assert_eq!(v[2].args, "-AppleLanguages (ja) -AppleLocale ja_JP");
+        assert_eq!(locale_sets(&json!({"locales":"big8","base":false})).len(), 8);
+        assert_eq!(locale_map("zh-Hans"), ("zh-Hans".to_string(), "zh_CN".to_string()));
+        assert_eq!(locale_map("pt-BR").1, "pt_BR");
+    }
+    #[test]
+    fn env_expansion_fills_and_refuses() {
+        std::env::set_var("HANK_TEST_DEV", "sim:ABC");
+        assert_eq!(expand_env(r#"{"device":"${HANK_TEST_DEV}"}"#).unwrap(), r#"{"device":"sim:ABC"}"#);
+        assert!(expand_env("${HANK_TEST_NOT_SET_XYZ}").is_err());
+        assert!(expand_env("${bad name}").is_err());
+        assert_eq!(expand_env("plain $x").unwrap(), "plain $x");
     }
     #[test]
     fn keys_may_nest_but_not_climb() {

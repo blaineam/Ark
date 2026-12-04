@@ -87,6 +87,9 @@ for devs in data['devices'].values():
 		xcrun simctl boot "$udid"
 		sleep 5
 	fi
+	# `bootstatus -b` waits until the device has finished booting; without it, a loaded Mac still reports
+	# "Unable to lookup in current state: Shutdown" from the next simctl call.
+	xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
 }
 
 # ---------------------------------------------------------------------------
@@ -224,11 +227,15 @@ cap_build_install() {
 		return 1
 	fi
 	local app
-	app=$(find "$derived/Build/Products" -maxdepth 2 -path "*iphonesimulator*" -name "*.app" | head -1)
+	# CAP_APP_FILE=MyApp.app picks the app when the build also produces a watch app or extension bundles
+	app=$(find "$derived/Build/Products" -maxdepth 2 -path "*iphonesimulator*" -name "${CAP_APP_FILE:-*.app}" | head -1)
 	[ -z "$app" ] && { echo "  no .app produced" >&2; return 1; }
+	# Another session's `simctl shutdown all` can land during the (long) build: boot again if so
+	# (`bootstatus -b` boots a shut-down device and waits), and retry the install once.
+	xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
 	xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
 	xcrun simctl uninstall "$udid" "$bundle" >/dev/null 2>&1 || true
-	xcrun simctl install "$udid" "$app"
+	xcrun simctl install "$udid" "$app" || { xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true; xcrun simctl install "$udid" "$app"; }
 }
 
 # ---------------------------------------------------------------------------

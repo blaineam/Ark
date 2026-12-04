@@ -49,6 +49,13 @@ pub trait Arm: Send + Sync {
     fn install(&self, _id: &str, _path: &str) -> Result<()> {
         no(self.name(), "install", "")
     }
+    fn uninstall(&self, _id: &str, _app: &str) -> Result<()> {
+        no(self.name(), "uninstall", "")
+    }
+    /// Grant or revoke a privacy permission for an app (simulators): camera, microphone, photos, ...
+    fn privacy(&self, _id: &str, _app: &str, _service: &str, _grant: bool) -> Result<()> {
+        no(self.name(), "privacy", "")
+    }
     fn launch(&self, _id: &str, _app: &str) -> Result<()> {
         no(self.name(), "launch", "")
     }

@@ -47,6 +47,8 @@ pub const VERBS: &[Verb] = &[
     Verb { name: "terminate", desc: "Stop an app by bundle id or package name.", args: &[DEV, ("app", "string", true)] },
     Verb { name: "open_url", desc: "Open a URL (deep link or web page).", args: &[DEV, ("url", "string", true)] },
     Verb { name: "logs", desc: "Recent device logs (last N lines, default 200).", args: &[DEV, ("lines", "integer", false)] },
+    Verb { name: "uninstall", desc: "Remove an app (a pristine container for the next install).", args: &[DEV, ("app", "string", true)] },
+    Verb { name: "privacy", desc: "Grant or revoke a permission for an app on a simulator (service=camera|microphone|photos|location|..., action=grant|revoke, default grant).", args: &[DEV, ("app", "string", true), ("service", "string", true), ("action", "string", false)] },
     Verb { name: "defaults_write", desc: "Write a preference on a simulator (domain=<bundle id>, key, value, kind=bool|int|float|string) to stage deterministic app state.", args: &[DEV, ("domain", "string", true), ("key", "string", true), ("value", "string", true), ("kind", "string", false)] },
     Verb { name: "set_language", desc: "Set a simulator's system language and locale (lang=de, locale=de_DE); reboots it and restores the status bar and appearance.", args: &[DEV, ("lang", "string", true), ("locale", "string", true)] },
     Verb { name: "vm_create", desc: "Define a guest VM: os=linux|windows|macos, optional image, cpus, mem_mb, width, height, ephemeral=true|false (default true: boots a throwaway overlay), desktop=xfce (Linux: installs a desktop on first boot so screenshots show a real GUI; implies a persistent disk).", args: &[("name", "string", true), ("os", "string", true), ("image", "string", false), ("cpus", "integer", false), ("mem_mb", "integer", false), ("width", "integer", false), ("height", "integer", false), ("ephemeral", "string", false), ("desktop", "string", false), ("disk_gb", "integer", false), ("node", "string", false)] },
@@ -229,6 +231,14 @@ impl Hank {
             "restore" => {
                 let (arm, id) = self.resolve(&s("device")?)?;
                 arm.restore(&id, &s("tag")?).map(|_| Reply::ok())
+            }
+            "uninstall" => {
+                let (arm, id) = self.resolve(&s("device")?)?;
+                arm.uninstall(&id, &s("app")?).map(|_| Reply::ok())
+            }
+            "privacy" => {
+                let (arm, id) = self.resolve(&s("device")?)?;
+                arm.privacy(&id, &s("app")?, &s("service")?, a["action"].as_str() != Some("revoke")).map(|_| Reply::ok())
             }
             "defaults_write" => {
                 let (arm, id) = self.resolve(&s("device")?)?;

@@ -203,7 +203,7 @@ fn shots_cmd(rest: &[String]) -> ExitCode {
         eprintln!("hank shots: needs a scenes file");
         return ExitCode::from(2);
     };
-    let spec = match std::fs::read_to_string(file).map_err(hank::util::Error::from).and_then(|t| serde_json::from_str::<Value>(&t).map_err(Into::into)) {
+    let spec = match std::fs::read_to_string(file).map_err(hank::util::Error::from).and_then(|t| hank::shots::expand_env(&t)).and_then(|t| serde_json::from_str::<Value>(&t).map_err(Into::into)) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("hank shots: {e}");

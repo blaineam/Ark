@@ -240,6 +240,13 @@ script, so capture runs, Soren suites and agents share one admission limit.
 - **System language:** a target with `"language": {"lang": "de", "locale": "de_DE"}` (or the `set_language` verb)
   sets the simulator's language, reboots it and restores the status bar and appearance.
 
+Locales: a target with `"locales": "big8"` (or `["de-DE","ja"]` or `"de-DE ja"`) captures the base set plus one set per
+locale into `<key>/<locale>/`, replacing `{locale_args}` in each scene's `launch` with `-AppleLanguages (de) -AppleLocale de_DE`
+(`"localeArgs"` overrides the template, `"base": false` skips the English set, `"systemLanguage": true` also switches the
+simulator). A scene may set `"appearance": "dark"`, and `"settleMs"` waits before the capture. `${NAME}` in a scenes file is
+replaced from the environment (an empty `device` leaves that target out), `"privacy": {"app", "grant": ["camera"]}`
+grants permissions and `"uninstall": "bundle"` removes an app first.
+
 Other target options: `"scenes"` (a per-target scene list, e.g. per-locale launch arguments), `"seed": [{"domain",
 "key","kind","value"}]` (preferences written before the first scene, also the `defaults_write` verb) and a nested
 `key` such as `iphone-6.9/de-DE` for the locale folders. Targets on the same device run one after another.

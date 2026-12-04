@@ -5,6 +5,7 @@
 use crate::arm::{Arm, Device};
 use crate::util::{fail, run, run_ok, which, Error, Result};
 use serde_json::Value;
+use std::thread;
 use std::time::Duration;
 
 pub struct Sim;
@@ -47,6 +48,11 @@ pub fn parse_devices(json: &str) -> Result<Vec<Device>> {
     }
     out.sort_by(|a, b| (&a.platform, &a.name).cmp(&(&b.platform, &b.name)));
     Ok(out)
+}
+
+/// The device is (being) shut down: `simctl` says `Unable to lookup in current state: Shutdown|Shutting Down`.
+fn is_shutdown_state(msg: &str) -> bool {
+    msg.contains("current state: Shutdown") || msg.contains("current state: Shutting Down")
 }
 
 /// Split `bundle arg arg...` on whitespace (arguments are passed straight to simctl, never to a shell).
@@ -143,15 +149,34 @@ impl Arm for Sim {
         }
         let mut a = vec!["launch", "--terminate-running-process", id];
         a.extend(split_launch(app));
-        match sc(&a, T) {
-            // Something else shut the device down mid-run (another session's `simctl shutdown all`):
-            // boot it again once and retry rather than failing the whole scene set.
-            Err(e) if e.to_string().contains("current state: Shutdown") => {
-                self.boot(id)?;
-                sc(&a, T).map(|_| ())
+        // Something else shut the device down mid-run (another session's `simctl shutdown all`): wait out
+        // a shutdown in progress, boot it again and retry (up to 3 times) rather than failing the scene set.
+        let mut last = sc(&a, T);
+        for _ in 0..3 {
+            match &last {
+                Err(e) if is_shutdown_state(&e.to_string()) => {
+                    thread::sleep(Duration::from_secs(6));
+                    if let Err(b) = self.boot(id) {
+                        last = Err(b);
+                        continue;
+                    }
+                    last = sc(&a, T);
+                }
+                _ => break,
             }
-            r => r.map(|_| ()),
         }
+        last.map(|_| ())
+    }
+    fn uninstall(&self, id: &str, app: &str) -> Result<()> {
+        // absent is fine: a pristine container is the point
+        let _ = run("xcrun", &["simctl", "uninstall", id, app], T)?;
+        Ok(())
+    }
+    fn privacy(&self, id: &str, app: &str, service: &str, grant: bool) -> Result<()> {
+        if !service.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || service.is_empty() {
+            return fail("service is like camera, microphone, photos, location");
+        }
+        sc(&["privacy", id, if grant { "grant" } else { "revoke" }, service, app], T).map(|_| ())
     }
     fn terminate(&self, id: &str, app: &str) -> Result<()> {
         sc(&["terminate", id, app], T).map(|_| ())
@@ -214,6 +239,12 @@ mod tests {
     fn foreign_apps_skip_system_apps_and_dedupe() {
         let l = "PID\tStatus\tLabel\n123\t0\tUIKitApplication:com.x.One[abcd][rb-legacy]\n124\t0\tUIKitApplication:com.apple.Preferences[1]\n125\t0\tUIKitApplication:com.x.One[abcd]\n126\t0\tcom.apple.thing";
         assert_eq!(foreign_apps(l), vec!["com.x.One"]);
+    }
+    #[test]
+    fn shutdown_states_are_recognised() {
+        assert!(is_shutdown_state("Unable to lookup in current state: Shutting Down"));
+        assert!(is_shutdown_state("x current state: Shutdown"));
+        assert!(!is_shutdown_state("current state: Booted"));
     }
     #[test]
     fn launch_arguments_split_on_whitespace() {
