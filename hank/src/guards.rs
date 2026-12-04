@@ -21,11 +21,13 @@ pub struct StatusBar {
     pub strip: f64,
     pub app_name: Option<String>,
     pub allow: Option<String>,
+    /// Also wait out a Dynamic Island drawn as a solid black pill (a live system activity).
+    pub island: bool,
 }
 
 impl Default for StatusBar {
     fn default() -> Self {
-        StatusBar { time: "9:41".into(), strip: 0.06, app_name: None, allow: None }
+        StatusBar { time: "9:41".into(), strip: 0.06, app_name: None, allow: None, island: false }
     }
 }
 
@@ -37,6 +39,7 @@ impl StatusBar {
             strip: v["strip"].as_f64().unwrap_or(d.strip),
             app_name: v["appName"].as_str().map(str::to_string),
             allow: v["allow"].as_str().map(str::to_string),
+            island: v["island"].as_bool().unwrap_or(false),
         }
     }
 }
@@ -129,6 +132,38 @@ fn quarter_bmp(png: &[u8], tag: &str) -> Result<Vec<u8>> {
     let _ = fs::remove_file(&dst);
     r?;
     Ok(bytes?)
+}
+
+/// True when the top-centre of an iPhone frame holds a solid black pill (a live Dynamic Island):
+/// more than a quarter of the box (36%..64% of the width, 2%..11% of the width down) is pure black.
+pub fn island_visible(png: &[u8]) -> Result<bool> {
+    let bmp = quarter_bmp(png, "island")?;
+    if bmp.len() < 54 || &bmp[0..2] != b"BM" {
+        return fail("not a BMP");
+    }
+    let rd32 = |o: usize| u32::from_le_bytes([bmp[o], bmp[o + 1], bmp[o + 2], bmp[o + 3]]);
+    let (off, w, h, bpp) = (rd32(10) as usize, rd32(18) as i32, rd32(22) as i32, u16::from_le_bytes([bmp[28], bmp[29]]) as usize);
+    if w <= 0 || h == 0 || (bpp != 24 && bpp != 32) {
+        return fail("unsupported BMP");
+    }
+    let (w, bottom_up, bytes) = (w as usize, h > 0, bpp / 8);
+    let h = h.unsigned_abs() as usize;
+    let stride = (w * bpp / 8).div_ceil(4) * 4;
+    let (x0, x1, y0, y1) = ((w as f64 * 0.36) as usize, (w as f64 * 0.64) as usize, (w as f64 * 0.02) as usize, ((w as f64 * 0.11) as usize).min(h));
+    let (mut black, mut total) = (0usize, 0usize);
+    for y in y0..y1 {
+        let row = if bottom_up { h - 1 - y } else { y };
+        for x in x0..x1 {
+            let o = off + row * stride + x * bytes;
+            if o + 2 < bmp.len() {
+                total += 1;
+                if bmp[o] == 0 && bmp[o + 1] == 0 && bmp[o + 2] == 0 {
+                    black += 1;
+                }
+            }
+        }
+    }
+    Ok(total > 0 && black * 4 > total)
 }
 
 pub struct Settle {

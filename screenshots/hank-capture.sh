@@ -10,12 +10,50 @@
 #   BUNDLE_ID, SCHEME, PROJECT           what to build and install
 #   DEVICES=("iPhone 17 Pro Max:iphone-6.9" "iPad Pro 13-inch (M5):ipad-13")   "<simulator name>:<output key>"
 #   SCENES_FILE=Tools/app.shots.json     the scenes file; targets use "device": "${DEVICE_IPHONE_6_9}" etc.
+# A dedicated simulator is "<name>|<device type id or name>:<key>" (created on the newest iOS runtime if missing).
+# Optional: ERASE_FIRST=1 (erase each device before the run), FOREIGN_APPS_CHECK=1 (fail if any other app is installed),
+# a function hank_build_install "<udid>" "<key>" replacing the default build+install, and a function hank_pre_scenes "<udid>" "<key>" the app may define, called after install (e.g. to seed files).
 # Optional: BUILD_SDK=none (an app with an embedded watch app), OUT_DIR (default screenshots), DERIVED_PREFIX, XCODEGEN=1, UNINSTALL_FIRST=1, DEVICE_TYPES (see below).
 # Environment as before: CAP_DEVICES="iphone-6.9", CAP_LOCALES=big8|"de-DE fr-FR" (exposed to the file as ${HANK_LOCALES}).
 # KEEP_BOOTED=1 leaves the simulators running.
 
 # shellcheck disable=SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/capture-lib.sh"
+
+# hank_resolve_own "<name>" "<device type id or name>" -> UDID of a dedicated simulator, created if missing.
+hank_resolve_own() {
+	local name="$1" dtype="$2" udid tid
+	udid=$(xcrun simctl list devices -j | python3 -c "
+import json, sys
+for devs in json.load(sys.stdin)['devices'].values():
+    for d in devs:
+        if d['name'] == sys.argv[1] and d.get('isAvailable', True):
+            print(d['udid']); sys.exit(0)
+" "$name")
+	if [ -z "$udid" ]; then
+		tid=$(xcrun simctl list devicetypes -j | python3 -c "
+import json, sys
+for t in json.load(sys.stdin)['devicetypes']:
+    if sys.argv[1] in (t['identifier'], t['name']):
+        print(t['identifier']); sys.exit(0)
+sys.exit('no device type ' + sys.argv[1])
+" "$dtype") || return 1
+		udid=$(xcrun simctl create "$name" "$tid" "$(cap_pick_runtime)")
+	fi
+	echo "$udid"
+}
+
+# hank_only_app_installed "<udid>" -> fails unless $BUNDLE_ID is the only non-Apple app on the device
+# (a foreign app's permission alert has poisoned a whole listing before).
+hank_only_app_installed() {
+	local foreign
+	foreign=$(xcrun simctl listapps "$1" 2>/dev/null | plutil -convert json -o - - | python3 -c "
+import json, sys
+apps = json.load(sys.stdin)
+print(' '.join(b for b in apps if not b.startswith('com.apple.') and b != sys.argv[1]))
+" "$BUNDLE_ID")
+	if [ -n "$foreign" ]; then echo "  ✗ foreign apps installed on the capture sim: $foreign" >&2; return 1; fi
+}
 
 hank_capture() {
 	local root="${PROJECT_ROOT:-$PWD}"
@@ -24,18 +62,22 @@ hank_capture() {
 	local out="${HANK_SHOTS_OUT:-${OUT_DIR:-$root/screenshots}}"
 	[ "${XCODEGEN:-0}" = "1" ] && { echo "==> Generating Xcode project"; xcodegen generate >/dev/null; }
 
-	local entry name key udid var udids=()
+	local entry spec dtype name key udid var udids=()
 	for entry in "${DEVICES[@]}"; do
-		name="${entry%%:*}"; key="${entry##*:}"
+		spec="${entry%:*}"; key="${entry##*:}"; name="${spec%%|*}"; dtype=""
+		[[ "$spec" == *"|"* ]] && dtype="${spec#*|}"
 		var="DEVICE_$(echo "$key" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9\n' '_')"
 		if [ -n "${CAP_DEVICES:-}" ] && [[ " $CAP_DEVICES " != *" $key "* ]]; then export "$var="; continue; fi
 		echo ""; echo "==> $name"
-		udid="$(cap_resolve_udid "$name")"
+		if [ -n "$dtype" ]; then udid="$(hank_resolve_own "$name" "$dtype")"; else udid="$(cap_resolve_udid "$name")"; fi
+		if [ "${ERASE_FIRST:-0}" = "1" ]; then xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; xcrun simctl erase "$udid"; fi
 		cap_boot "$udid"
 		xcrun simctl bootstatus "$udid" -b >/dev/null
 		[ "${UNINSTALL_FIRST:-0}" = "1" ] && xcrun simctl uninstall "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
 		echo "  Building…"
-		cap_build_install "$udid" "$PROJECT" "$SCHEME" "$BUNDLE_ID" "${DERIVED_PREFIX:-$HOME/Library/Developer/Xcode/DerivedData/$(basename "$root" | tr ' ' '-')-hank-shots}-$key" "${BUILD_SDK:-iphonesimulator}"
+		if declare -F hank_build_install >/dev/null; then hank_build_install "$udid" "$key"; else cap_build_install "$udid" "$PROJECT" "$SCHEME" "$BUNDLE_ID" "${DERIVED_PREFIX:-$HOME/Library/Developer/Xcode/DerivedData/$(basename "$root" | tr ' ' '-')-hank-shots}-$key" "${BUILD_SDK:-iphonesimulator}"; fi
+		[ "${FOREIGN_APPS_CHECK:-0}" = "1" ] && { hank_only_app_installed "$udid" || return 1; }
+		declare -F hank_pre_scenes >/dev/null && hank_pre_scenes "$udid" "$key"
 		if [ "${CAP_SKIP_BASE:-0}" != "1" ]; then rm -rf "${out:?}/$key"; fi
 		export "$var=sim:$udid"
 		udids+=("$udid")

@@ -25,6 +25,34 @@ pub fn file_name(index: usize, scene: &str) -> String {
     format!("{:02}-{}.png", index + 1, slug(scene))
 }
 
+/// Preferences to write: an array of {domain,key,kind,value}, or a map {key: value} written to `domain`
+/// (kind follows the JSON type: bool, int, float or string).
+fn seed_entries(v: &Value, domain: &str) -> Vec<Value> {
+    match v {
+        Value::Array(a) => a.iter().map(|sd| json!({"domain": sd["domain"], "key": sd["key"], "kind": sd["kind"], "value": sd["value"].as_str().map(str::to_string).unwrap_or_else(|| sd["value"].to_string())})).collect(),
+        Value::Object(m) => m
+            .iter()
+            .map(|(k, val)| {
+                let kind = match val {
+                    Value::Bool(_) => "bool",
+                    Value::Number(n) if n.is_i64() || n.is_u64() => "int",
+                    Value::Number(_) => "float",
+                    _ => "string",
+                };
+                json!({"domain": domain, "key": k, "kind": kind, "value": val.as_str().map(str::to_string).unwrap_or_else(|| val.to_string())})
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn apply_seed(h: &Hank, dev: &str, seed: &Value, domain: &str) -> Result<()> {
+    for e in seed_entries(seed, domain) {
+        h.exec("defaults_write", &json!({"device": dev, "domain": e["domain"], "key": e["key"], "kind": e["kind"], "value": e["value"]}))?;
+    }
+    Ok(())
+}
+
 struct LocaleSet {
     code: Option<String>,
     args: String,
@@ -55,7 +83,8 @@ fn locale_sets(t: &Value) -> Vec<LocaleSet> {
     let mut v = Vec::new();
     if t["base"].as_bool() != Some(false) {
         let (lang, loc) = t["language"].as_object().map(|l| (l.get("lang").and_then(Value::as_str).unwrap_or("en").to_string(), l.get("locale").and_then(Value::as_str).unwrap_or("en_US").to_string())).unwrap_or(("en".into(), "en_US".into()));
-        v.push(LocaleSet { code: None, args: String::new(), lang, loc });
+        let args = t["baseArgs"].as_str().map(|b| b.replace("{lang}", &lang).replace("{locale}", &loc)).unwrap_or_default();
+        v.push(LocaleSet { code: None, args, lang, loc });
     }
     let list: Vec<String> = match &t["locales"] {
         Value::String(s) if s == "big8" => BIG8.iter().map(|x| x.to_string()).collect(),
@@ -137,13 +166,12 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
             }
         }
     }
-    // `seed`: preferences written before the first scene, e.g. [{"domain":"com.x","key":"music","kind":"bool","value":"false"}]
-    for sd in t["seed"].as_array().into_iter().flatten() {
-        let a = json!({"device": dev, "domain": sd["domain"], "key": sd["key"], "kind": sd["kind"], "value": sd["value"].as_str().map(str::to_string).unwrap_or_else(|| sd["value"].to_string())});
-        if let Err(e) = h.exec("defaults_write", &a) {
-            rows.push(fail_row("(seed)", e.to_string()));
-            return rows;
-        }
+    // `seed`: preferences written before the first scene: [{"domain","key","kind","value"}] or, with the target's
+    // `"app": "com.x"`, a map {"key": value}
+    let app = t["app"].as_str().or_else(|| t["privacy"]["app"].as_str()).unwrap_or("").to_string();
+    if let Err(e) = apply_seed(h, &dev, &t["seed"], &app) {
+        rows.push(fail_row("(seed)", e.to_string()));
+        return rows;
     }
     if let Some(l) = t["language"].as_object() {
         let (lang, loc) = (l.get("lang").and_then(Value::as_str).unwrap_or(""), l.get("locale").and_then(Value::as_str).unwrap_or(""));
@@ -166,21 +194,32 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
         None => key.clone(),
     };
     let out = base.join(&key_l);
-    // `systemLanguage`: also switch the whole simulator (system sheets and alerts follow it, not the launch arguments)
+    // `systemLanguage`: also switch the whole simulator (system sheets and alerts follow it, not the launch arguments);
+    // `afterLanguage`: steps to run after that reboot (e.g. warm up a heavy first launch)
     if t["systemLanguage"].as_bool() == Some(true) {
         if let Err(e) = h.exec("set_language", &json!({"device": dev, "lang": set.lang, "locale": set.loc})) {
             rows.push(json!({"key": key_l, "scene": "(language)", "ok": false, "error": e.to_string()}));
             continue;
         }
+        if let Some(steps) = t["afterLanguage"].as_array() {
+            let _ = flow::run(h, &json!({"device": dev, "steps": steps}), &out);
+        }
     }
+    // `guardLocales: false` turns the status-bar guard off for the localized sets only (its clock grammar is English)
+    let guard = if set.code.is_some() && t["guardLocales"].as_bool() == Some(false) { None } else { guard.clone() };
     let scenes_l: Vec<Value> = scenes.iter().map(|sc| serde_json::from_str(&sc.to_string().replace("{locale_args}", &set.args)).unwrap_or_else(|_| sc.clone())).collect();
     for (i, sc) in scenes_l.iter().enumerate() {
         let name = sc["name"].as_str().unwrap_or("scene");
         if let Some(a) = sc["appearance"].as_str() {
             let _ = h.exec("prepare_shots", &json!({"device": dev, "appearance": a}));
         }
+        if let Err(e) = apply_seed(h, &dev, &sc["seed"], &app) {
+            rows.push(json!({"key": key_l, "scene": name, "ok": false, "error": format!("seed: {e}")}));
+            continue;
+        }
         let file = file_name(i, name);
         let steps: Vec<Value> = sc["steps"].as_array().cloned().unwrap_or_default();
+        let min_bytes = sc["minBytes"].as_u64().or(t["minBytes"].as_u64()).unwrap_or(0) as usize;
         let settle = match &sc["settle"] {
             Value::Bool(true) => Some(guards::Settle::default()),
             Value::Object(_) => Some(guards::Settle::from_json(&sc["settle"])),
@@ -201,12 +240,10 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                     break;
                 }
             }
+            thread::sleep(std::time::Duration::from_millis(sc["settleMs"].as_u64().unwrap_or(0)));
             let frame = match &settle {
                 Some(o) => guards::settle(grab, o),
-                None => {
-                    thread::sleep(std::time::Duration::from_millis(sc["settleMs"].as_u64().unwrap_or(0)));
-                    grab()
-                }
+                None => grab(),
             };
             let mut png = match frame {
                 Ok(p) => p,
@@ -215,7 +252,33 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                     continue;
                 }
             };
+            // `minBytes`: a busy store frame under this size is blank or half drawn; retake once after a longer settle
+            if png.len() < min_bytes {
+                thread::sleep(std::time::Duration::from_secs(6));
+                if let Ok(p) = grab() {
+                    png = p;
+                }
+                if png.len() < min_bytes {
+                    result = Err(format!("frame looks blank ({} bytes, expected at least {min_bytes}) (attempt {}/3)", png.len(), attempt + 1));
+                    continue;
+                }
+            }
             if let Some(sb) = &guard {
+                if sb.island {
+                    // a live system activity draws the Dynamic Island as a solid black pill: wait it out
+                    let mut n = 0;
+                    while guards::island_visible(&png).unwrap_or(false) && n < 8 {
+                        thread::sleep(std::time::Duration::from_secs(4));
+                        if let Ok(p) = grab() {
+                            png = p;
+                        }
+                        n += 1;
+                    }
+                    if guards::island_visible(&png).unwrap_or(false) {
+                        result = Err(format!("Dynamic Island never cleared (attempt {}/3)", attempt + 1));
+                        continue;
+                    }
+                }
                 let mut verdict = guards::verify_statusbar(&png, sb);
                 if matches!(&verdict, Err(crate::util::Error::Msg(_))) {
                     // transient states (an activity pill's counter, a not-yet-propagated override) clear in seconds
@@ -252,6 +315,11 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
             Err(e) => rows.push(json!({"key": key_l, "scene": name, "ok": false, "error": e})),
         }
     }
+    }
+    // put the simulator's language back after localized sets
+    if t["systemLanguage"].as_bool() == Some(true) && t["locales"].as_str().map(|s| !s.is_empty()).unwrap_or(t["locales"].is_array()) {
+        let (lang, loc) = t["language"].as_object().map(|l| (l.get("lang").and_then(Value::as_str).unwrap_or("en").to_string(), l.get("locale").and_then(Value::as_str).unwrap_or("en_US").to_string())).unwrap_or(("en".into(), "en_US".into()));
+        let _ = h.exec("set_language", &json!({"device": dev, "lang": lang, "locale": loc}));
     }
     rows
 }
@@ -315,6 +383,20 @@ mod tests {
         assert_eq!(locale_sets(&json!({"locales":"big8","base":false})).len(), 8);
         assert_eq!(locale_map("zh-Hans"), ("zh-Hans".to_string(), "zh_CN".to_string()));
         assert_eq!(locale_map("pt-BR").1, "pt_BR");
+    }
+    #[test]
+    fn seed_maps_infer_kinds() {
+        let v = seed_entries(&json!({"a": true, "b": 3, "c": 1.5, "d": "x"}), "com.x");
+        let kinds: Vec<(&str, &str)> = v.iter().map(|e| (e["key"].as_str().unwrap(), e["kind"].as_str().unwrap())).collect();
+        assert_eq!(kinds, vec![("a", "bool"), ("b", "int"), ("c", "float"), ("d", "string")]);
+        assert_eq!(v[0]["domain"], "com.x");
+        assert_eq!(v[0]["value"], "true");
+        assert!(seed_entries(&json!(null), "x").is_empty());
+    }
+    #[test]
+    fn base_args_follow_the_template() {
+        let v = locale_sets(&json!({"baseArgs": "-AppleLanguages ({lang}) -AppleLocale {locale}"}));
+        assert_eq!(v[0].args, "-AppleLanguages (en) -AppleLocale en_US");
     }
     #[test]
     fn env_expansion_fills_and_refuses() {

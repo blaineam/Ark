@@ -247,6 +247,12 @@ simulator). A scene may set `"appearance": "dark"`, and `"settleMs"` waits befor
 replaced from the environment (an empty `device` leaves that target out), `"privacy": {"app", "grant": ["camera"]}`
 grants permissions and `"uninstall": "bundle"` removes an app first.
 
+Wave-2 options: a scene or target `"seed"` may be a map `{"key": value}` (kinds follow the JSON type; domain from the target's
+`"app"`), a scene's `seed` is written before its launch; `"minBytes"` retakes a blank or half-drawn frame once; `"baseArgs"` gives
+the base set explicit language arguments; `"guardLocales": false` turns the status-bar guard off for localized sets only;
+`"afterLanguage": [steps]` runs after each system-language reboot (warm a heavy first launch); the simulator's language is put
+back after localized sets; and `"guard": {"island": true}` waits out a Dynamic Island drawn as a black pill.
+
 Other target options: `"scenes"` (a per-target scene list, e.g. per-locale launch arguments), `"seed": [{"domain",
 "key","kind","value"}]` (preferences written before the first scene, also the `defaults_write` verb) and a nested
 `key` such as `iphone-6.9/de-DE` for the locale folders. Targets on the same device run one after another.
