@@ -261,7 +261,7 @@ HANK_UDID, HANK_VAR_<name> in its environment) only when `hank shots --allow-com
 UI-test and quality options on a scene (or target): `"background": {"cmd": [...], "ready": "MARKER", "timeoutS": 150}`
 runs a command (a UI-test harness that holds the screen) and waits for its marker while the frame is taken, `"before"` runs a
 shell command before each attempt (both need `--allow-commands`; `{udid}` is filled in the background command),
-`"attempts"` (default 3), `"content": true` (reject a blank or splash frame), `"burst": 5` (keep the frame most like
+`"pickLargest": {"windowS": 16, "intervalS": 2}` (sample frames across a window and keep the largest, for a UI that takes an unknown time to draw), `"attempts"` (default 3), `"content": true` (reject a blank or splash frame), `"burst": 5` (keep the frame most like
 five more, dropping a flash), `"region": {"ref", "box": [x0,y0,x1,y1], "maxChanged"}` (the box must match a verified-clean
 crop), and the `defaults_write` kind `delete`. `terminate` of an app that is not running succeeds.
 

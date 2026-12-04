@@ -356,9 +356,28 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
                 },
             };
             thread::sleep(std::time::Duration::from_millis(sc["settleMs"].as_u64().unwrap_or(0)));
-            let frame = match &settle {
-                Some(o) => guards::settle(grab, o),
-                None => grab(),
+            let frame = if sc["pickLargest"].is_object() {
+                // for a UI that takes an unknown time to be fully drawn (an iMessage app expanding inside Messages): sample
+                // frames across a window and keep the LARGEST, which skips early, collapsed or black frames
+                let window = sc["pickLargest"]["windowS"].as_u64().unwrap_or(16);
+                let every = sc["pickLargest"]["intervalS"].as_u64().unwrap_or(2).max(1);
+                let mut best: Vec<u8> = Vec::new();
+                let mut t = 0;
+                while t < window {
+                    if let Ok(f) = grab() {
+                        if f.len() > best.len() {
+                            best = f;
+                        }
+                    }
+                    thread::sleep(std::time::Duration::from_secs(every));
+                    t += every;
+                }
+                if best.len() > 40_000 { Ok(best) } else { Err(crate::util::Error::Msg("no frame was drawn during the window".into())) }
+            } else {
+                match &settle {
+                    Some(o) => guards::settle(grab, o),
+                    None => grab(),
+                }
             };
             let mut png = match frame {
                 Ok(p) => p,
