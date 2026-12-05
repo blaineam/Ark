@@ -78,6 +78,49 @@ fn spawn_retry(id: &str, args: &[&str]) -> Result<String> {
     Err(last.unwrap())
 }
 
+/// The `simctl io` ports of a two-panel simulator (the iPhone Duo): (default width, port UUID) of each display of class 0.
+fn parse_displays(enumerate: &str) -> Vec<(u32, String)> {
+    let mut out = Vec::new();
+    for blk in enumerate.split("Port:").skip(1) {
+        if !blk.contains("Display class: 0") {
+            continue;
+        }
+        let w = blk.split("Default width:").nth(1).and_then(|r| r.split_whitespace().next()).and_then(|x| x.parse::<u32>().ok());
+        let u = blk.split("UUID:").nth(1).and_then(|r| r.split_whitespace().next());
+        if let (Some(w), Some(u)) = (w, u) {
+            out.push((w, u.to_string()));
+        }
+    }
+    out
+}
+
+/// Width (points of native size, the smaller side) of the panel that is lit, from `devicectl device info displays`.
+fn active_panel_min_side(displays: &str) -> Option<f64> {
+    for blk in displays.split("\n? ").skip(1) {
+        if !(blk.contains("active: true") || blk.contains("primary: true")) {
+            continue;
+        }
+        let r = blk.split("nativeSize: (").nth(1)?;
+        let mut it = r.split(|c| c == ',' || c == ')').map(|x| x.trim().parse::<f64>());
+        let (a, b) = (it.next()?.ok()?, it.next()?.ok()?);
+        return Some(a.min(b));
+    }
+    None
+}
+
+/// For a simulator with two panels, the display port of the lit one (a screenshot of the dark panel is black). None for ordinary devices.
+fn duo_lit_display(id: &str) -> Option<String> {
+    let ports = parse_displays(&sc(&["io", id, "enumerate"], T).ok()?);
+    if ports.len() < 2 {
+        return None;
+    }
+    let dc = run("xcrun", &["devicectl", "device", "info", "displays", "--device", id], T).ok()?;
+    let side = active_panel_min_side(&String::from_utf8_lossy(&dc.stdout))?;
+    // the cover panel is the narrower one (native short side under 1500 px)
+    let want = if side < 1500.0 { ports.iter().min_by_key(|p| p.0) } else { ports.iter().max_by_key(|p| p.0) };
+    want.map(|p| p.1.clone())
+}
+
 /// Split `bundle arg arg...` on whitespace (arguments are passed straight to simctl, never to a shell).
 fn split_launch(app: &str) -> Vec<&str> {
     app.split_whitespace().collect()
@@ -157,7 +200,10 @@ impl Arm for Sim {
     fn screenshot(&self, id: &str) -> Result<Vec<u8>> {
         let path = std::env::temp_dir().join(format!("hank-sim-{}-{}.png", std::process::id(), id));
         let p = path.to_string_lossy().into_owned();
-        sc(&["io", id, "screenshot", "--type=png", &p], T)?;
+        match duo_lit_display(id) {
+            Some(d) => sc(&["io", id, "screenshot", "--type=png", "--display", &d, &p], T)?,
+            None => sc(&["io", id, "screenshot", "--type=png", &p], T)?,
+        };
         let bytes = std::fs::read(&path).map_err(|e| Error::Msg(format!("screenshot unreadable: {e}")))?;
         let _ = std::fs::remove_file(&path);
         Ok(bytes)
@@ -284,6 +330,17 @@ mod tests {
         assert!(!is_shutdown_state("current state: Booted"));
         assert!(is_spawn_lost("Underlying error (domain=com.apple.SimLaunchHostService.RequestError, code=3)"));
         assert!(!is_spawn_lost("defaults: unknown domain"));
+    }
+
+    #[test]
+    fn duo_ports_and_lit_panel() {
+        let e = "Port:\n UUID: AAAA-1\n Display class: 0\n Default width: 1398\nPort:\n UUID: BBBB-2\n Display class: 0\n Default width: 2007\nPort:\n UUID: CCCC\n Display class: 1\n Default width: 9\n";
+        let p = parse_displays(e);
+        assert_eq!(p, vec![(1398, "AAAA-1".to_string()), (2007, "BBBB-2".to_string())]);
+        let d = "Displays:\n? 0: x\n  active: false\n  nativeSize: (2007.0, 2853.0)\n? 1: y\n  active: true\n  nativeSize: (1398.0, 2034.0)\n";
+        assert_eq!(active_panel_min_side(d), Some(1398.0));
+        let newer = "Current Displays:\n? 1: LCD (primary):\n    ? nativeSize: (1398.0, 2034.0)\n    ? primary: true\n? 3: LCD-1:\n    ? nativeSize: (2007.0, 2853.0)\n    ? primary: false\n";
+        assert_eq!(active_panel_min_side(newer), Some(1398.0));
     }
     #[test]
     fn launch_arguments_split_on_whitespace() {
