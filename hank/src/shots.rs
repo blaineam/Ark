@@ -307,7 +307,8 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
             rows.push(json!({"key": key_l, "scene": name, "ok": false, "error": format!("seed: {e}")}));
             continue;
         }
-        let file = file_name(i, name);
+        // `number` pins the file number (a target that shoots only some scenes keeps each scene's own number)
+        let file = file_name(sc["number"].as_u64().map(|n| (n as usize).saturating_sub(1)).unwrap_or(i), name);
         let steps: Vec<Value> = sc["steps"].as_array().cloned().unwrap_or_default();
         let min_bytes = sc["minBytes"].as_u64().or(t["minBytes"].as_u64()).unwrap_or(0) as usize;
         let max_attempts = sc["attempts"].as_u64().or(t["attempts"].as_u64()).unwrap_or(3).max(1) as usize;
