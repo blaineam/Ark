@@ -104,6 +104,31 @@ async function cmdList() {
   console.log();
 }
 
+// Every project's suites, one after another: `soren all [--tag regression] [--project A,B] [--skip A,B]`.
+// Default selection is the suites tagged `regression` (the ones a release depends on); `--tag screenshots` or any other
+// tag picks those instead, `--tag all` runs every suite. Capacity is shared through Hank leases, so this is safe to leave running.
+async function cmdAll({ tags = ['regression'], only = [], skip = [] } = {}) {
+  const lower = (a) => a.map((x) => x.toLowerCase());
+  const want = lower(only), drop = lower(skip);
+  const projects = (await discoverProjects()).filter((p) => (!want.length || want.includes(p.name.toLowerCase())) && !drop.includes(p.name.toLowerCase()));
+  console.log(c.plume(c.bold(`\n🦉 running ${projects.length} project(s) · tag ${tags.join(',')}\n`)));
+  const rows = [];
+  for (const p of projects) {
+    let project;
+    try { project = await loadProject(p.name); } catch (e) { rows.push({ project: p.name, suite: '(config)', ok: false, summary: e.message.split('\n')[0] }); continue; }
+    const names = Object.entries(project.suites).filter(([, s]) => tags.includes('all') || (s.tags || []).some((t) => tags.includes(t))).map(([n]) => n);
+    if (!names.length) { rows.push({ project: p.name, suite: '(none tagged)', ok: true, skipped: true, summary: `no suite tagged ${tags.join(',')}` }); continue; }
+    step(`${project.name} ${c.dim(`(${names.join(', ')})`)}`);
+    const results = await runMany(project, names, { quiet: false, banner: false, kind: 'all' });
+    for (const r of results) rows.push({ project: project.name, suite: r.name, ok: r.ok, skipped: r.skipped, summary: r.summary });
+  }
+  console.log(c.plume(c.bold('\n🦉 all projects\n')));
+  for (const r of rows) console.log(`  ${(r.ok ? (r.skipped ? c.dim('SKIP') : c.green('PASS')) : c.red('FAIL'))}  ${c.bold(r.project.padEnd(18))} ${String(r.suite).padEnd(20)} ${c.dim(String(r.summary || '').slice(0, 70))}`);
+  const failed = rows.filter((r) => !r.ok);
+  console.log(`\n  ${rows.filter((r) => r.ok && !r.skipped).length} passed · ${failed.length} failed · ${rows.filter((r) => r.skipped).length} skipped\n`);
+  if (failed.length) process.exit(1);
+}
+
 async function cmdInit(name) {
   if (!name) { err('usage: soren init <Project>'); process.exit(1); }
   const dir = join(APPS_ROOT, name);
@@ -349,6 +374,7 @@ try {
     case 'migrate': await cmdMigrate(pos[0]); break;
     case 'ci': await cmdCi(pos[0], pos.slice(1), { junit: valOf('--junit') }); break;
     case 'list': await cmdList(); break;
+    case 'all': await cmdAll({ tags: (valOf('--tag') || 'regression').split(','), only: (valOf('--project') || '').split(',').filter(Boolean), skip: (valOf('--skip') || '').split(',').filter(Boolean) }); break;
     case 'import-history': {
       const names = (await discoverProjects()).map((p) => p.name);
       await importHistory({ appsRoot: APPS_ROOT, projectNames: names, log: (m) => info(m) });

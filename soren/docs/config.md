@@ -254,6 +254,12 @@ site use `serve: { static: 'docs' }` and Soren serves that folder itself.
 **Any suite: `lease`.** `lease: 'web'` (or `sim`, `emu`, `vm`, `build`) holds a Hank capacity slot of that class while the suite
 runs, so browser-driving suites (Playwright and friends) share one admission limit with Hank flows and agents.
 
+### Every project at once: `soren all`
+`soren all` runs the suites tagged `regression` of every project Soren knows (`--tag screenshots` or any other tag
+picks those, `--tag all` runs everything; `--project A,B` and `--skip A,B` narrow the projects). It runs them one project at a time,
+holds Hank capacity slots as each suite asks for them (see `lease`), keeps each project's run history, and prints one table at the
+end; the exit code is non-zero when any suite failed.
+
 ### Running suites on the Hank cluster (`remote`)
 
 `cargo` and `cmd` suites can opt in to run on a Hank cluster node instead of this machine:
