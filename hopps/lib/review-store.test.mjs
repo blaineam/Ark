@@ -56,11 +56,25 @@ test('Apple re-issues an edited review under a new id: it stays ONE review, rati
   assert.equal(db.get("SELECT rating FROM reviews WHERE app = 'Demo2'").rating, 4);
 });
 
-test('different people (or different reviews) sharing a nickname are not merged', () => {
-  const x = { store: 'appstore', app: 'Demo3', rating: 5, author: 'example-reviewer', territory: 'USA' };
-  S.upsertReview({ ...x, id: 'asc:X1', title: 'Example title two', body: 'a long enough opening line about one thing', created: '2026-01-01T00:00:00Z' });
-  S.upsertReview({ ...x, id: 'asc:X2', title: 'Example title three', body: 'something else entirely, written another day', created: '2026-02-01T00:00:00Z' });
-  assert.equal(db.all("SELECT 1 FROM reviews WHERE app = 'Demo3'").length, 2);
+test('a newer review by the same username takes over the older one, whatever its text; the old one is kept as history', () => {
+  const x = { store: 'appstore', app: 'Demo3', author: 'example-reviewer', territory: 'USA' };
+  S.upsertReview({ ...x, id: 'asc:X1', rating: 1, title: 'Example title two', body: 'a long enough opening line about one thing', created: '2026-01-01T00:00:00Z' });
+  S.upsertReview({ ...x, id: 'asc:X2', rating: 5, title: 'Example title three', body: 'something else entirely, written another day', created: '2026-02-01T00:00:00Z' });
+  const rows = db.all("SELECT * FROM reviews WHERE app = 'Demo3'");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].rating, 5);
+  assert.equal(rows[0].title, 'Example title three');
+  const h = JSON.parse(rows[0].history);
+  assert.equal(h.length, 1);
+  assert.equal(h[0].rating, 1);
+  assert.equal(h[0].title, 'Example title two');
+});
+
+test('generic names (Anonymous, A Google user) are never treated as one reviewer', () => {
+  const x = { store: 'play', app: 'Demo5', rating: 4, author: 'A Google user' };
+  S.upsertReview({ ...x, id: 'g1', body: 'one', created: '2026-01-01T00:00:00Z' });
+  S.upsertReview({ ...x, id: 'g2', body: 'two', created: '2026-02-01T00:00:00Z' });
+  assert.equal(db.all("SELECT 1 FROM reviews WHERE app = 'Demo5'").length, 2);
 });
 
 test('mergeEditedDuplicates folds rows the old behaviour already split', () => {
@@ -70,5 +84,6 @@ test('mergeEditedDuplicates folds rows the old behaviour already split', () => {
   const rows = db.all("SELECT * FROM reviews WHERE app = 'Demo4'");
   assert.equal(rows.length, 1);
   assert.equal(rows[0].id, 'asc:P'); assert.equal(rows[0].rating, 4); assert.equal(rows[0].prev_rating, 3);
+  assert.equal(JSON.parse(rows[0].history).length, 1);
   assert.equal(S.mergeEditedDuplicates(), 0);
 });

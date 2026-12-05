@@ -624,9 +624,16 @@ async function releaseView(app, jobId) {
   </div>`;
 }
 
+function reviewHistoryHtml(r) {
+  let h = []; try { h = JSON.parse(r.history || '[]'); } catch { /* ignore */ }
+  if (!h.length) return '';
+  return `<details class="rhist"><summary>Earlier version${h.length > 1 ? 's' : ''} (${h.length})</summary>${h.map((o) => `<div class="rhist-item"><div class="meta">${stars(o.rating)} <b>${esc(o.title || '')}</b> · ${o.version ? `v${esc(o.version)} · ` : ''}${ago(o.created)}</div><div class="body">${esc(o.body || '')}</div>${o.response ? `<div class="meta">Your reply then: ${esc(o.response)}</div>` : ''}</div>`).join('')}</details>`;
+}
+
 function reviewHtml(r) {
   return `<div class="review"><div class="row">${stars(r.rating)}<b>${esc(r.title || '')}</b><span class="spacer"></span><span class="meta">${r.edited_at ? `<span class="tag">edited${r.prev_rating ? ` · was ${r.prev_rating}★` : ''} ${ago(r.edited_at)}</span> · ` : ''}${esc(storeName[r.store] || r.store)} · ${esc(r.territory || '')} ${r.version ? `· v${esc(r.version)}` : ''} · ${ago(r.created)}</span></div>
   <div class="meta">${esc(r.app)} · ${esc(r.author || 'anonymous')}</div><div class="body">${esc(r.body || '')}</div>
+  ${reviewHistoryHtml(r)}
   ${r.response ? `<div class="resp" id="resp-${esc(r.id)}"><b>Your reply</b> · ${ago(r.responded_at)}\n${esc(r.response)}<div class="row" style="margin-top:6px"><button class="btn sm" data-edit-reply="${esc(r.id)}">✏️ Edit reply</button></div></div>
     <div id="edit-${esc(r.id)}" hidden><textarea id="reply-${esc(r.id)}">${esc(r.response)}</textarea><div class="row" style="margin-top:6px"><button class="btn primary sm" data-post-reply="${esc(r.id)}" data-edit="1">Update reply</button><button class="btn sm" data-cancel-edit="${esc(r.id)}">Cancel</button></div></div>` : `
     <div class="${r.draft_reply ? '' : 'row'}">${r.draft_reply ? `<textarea id="reply-${esc(r.id)}">${esc(r.draft_reply)}</textarea><div class="row" style="margin-top:6px"><button class="btn primary sm" data-post-reply="${esc(r.id)}">Post reply</button><button class="btn sm" data-draft="${esc(r.id)}">Redraft</button></div>` : `<button class="btn sm" data-draft="${esc(r.id)}">✨ Draft reply</button>`}</div>`}</div>`;

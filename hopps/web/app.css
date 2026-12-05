@@ -415,3 +415,6 @@ details.sample summary { font-weight: 600; font-size: 13px; cursor: pointer; }
 pre.stack { margin-top: 8px; max-height: 560px; font-size: 11.5px; }
 pre.stack .app { display: inline-block; min-width: 100%; background: var(--s1-wash); color: var(--ink); font-weight: 650; }
 pre.stack .app.top { box-shadow: inset 3px 0 0 var(--s1); }
+.rhist { margin: 6px 0; font-size: 13px; }
+.rhist summary { cursor: pointer; color: var(--muted, #888); }
+.rhist-item { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--line, #8884); opacity: .85; }

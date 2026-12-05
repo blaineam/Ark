@@ -7,6 +7,17 @@ import { exec, get, all, kvGet, kvSet, now } from './db.mjs';
 
 const same = (a, b) => (a ?? null) === (b ?? null);
 
+// Names several different people share — never treat two of these as "the same reviewer".
+const GENERIC = /^(anonymous|a google user|google user|a microsoft customer|microsoft customer|app store customer|user|guest|unknown|\s*)$/i;
+
+// Earlier versions of a review live on the current row (JSON array, newest first) so the UI can fold them away.
+function pushHistory(prev, history) {
+  const list = JSON.parse(history || '[]');
+  list.unshift({ rating: prev.rating, title: prev.title, body: prev.body, created: prev.created, version: prev.version ?? null,
+    response: prev.response ?? null, responded_at: prev.responded_at ?? null });
+  return JSON.stringify(list.slice(0, 20));
+}
+
 // r: { id, store, app, rating, title, body, author, territory, version, created, response, responded_at }
 // Returns 'added' | 'edited' | 'same'.
 export function upsertReview(r) {
@@ -22,7 +33,7 @@ export function upsertReview(r) {
     title: r.title ?? null, body: r.body ?? null, territory: r.territory ?? null, version: r.version ?? null,
     author: r.author ?? null, response: r.response ?? null, responded_at: r.responded_at ?? null,
   };
-  const prev = get('SELECT rating, title, body, created, response, responded_at FROM reviews WHERE id = ?', r.id);
+  const prev = get('SELECT rating, title, body, created, version, response, responded_at, history FROM reviews WHERE id = ?', r.id);
   if (prev && r.created && prev.created && r.created < prev.created) return 'same'; // stale copy of a review since edited
   if (r._aliased) { // keep a reply we already hold when the edited copy arrives without one
     row.response ??= prev.response ?? null; row.responded_at ??= prev.responded_at ?? null;
@@ -35,29 +46,33 @@ export function upsertReview(r) {
   }
   const edited = !same(prev.rating, r.rating ?? null) || !same(prev.title, row.title) || !same(prev.body, row.body);
   if (edited) {
-    exec(`UPDATE reviews SET rating = ?, title = ?, body = ?, territory = COALESCE(?, territory), version = COALESCE(?, version),
+    exec(`UPDATE reviews SET history = ?, rating = ?, title = ?, body = ?, territory = COALESCE(?, territory), version = COALESCE(?, version),
         created = COALESCE(?, created), prev_rating = CASE WHEN rating IS NOT ? THEN rating ELSE prev_rating END, edited_at = ?, seen = 0,
         response = ?, responded_at = ?, fetched = ? WHERE id = ?`,
-    r.rating ?? null, row.title, row.body, row.territory, row.version, r._aliased ? r.created ?? null : null, r.rating ?? null, now(), row.response, row.responded_at, now(), r.id);
+    pushHistory(prev, prev.history), r.rating ?? null, row.title, row.body, row.territory, row.version, r._aliased ? r.created ?? null : null, r.rating ?? null, now(), row.response, row.responded_at, now(), r.id);
     return 'edited';
   }
   exec('UPDATE reviews SET response = ?, responded_at = ?, fetched = ?' + (r._aliased && r.created ? ', created = ?' : '') + ' WHERE id = ?', row.response, row.responded_at, now(), ...(r._aliased && r.created ? [r.created] : []), r.id);
   return 'same';
 }
 
-// The same reviewer's earlier row for this app: one review per person per app, so a later one with the same
-// title (or opening text) is that review, edited.
+// The same reviewer's earlier row for this app: one review per person per app per store, so a later review
+// under the same username is that review, updated (whatever the new title/text say). Nearest earlier one wins.
 function findEarlier(r) {
-  if (!r.author) return null;
-  const rows = all(`SELECT id, title, body, created FROM reviews WHERE store = ? AND app = ? AND author = ? AND territory IS ? AND id != ?`,
-    r.store, r.app, r.author, r.territory ?? null, r.id);
-  const head = (t) => (t || '').trim().slice(0, 40);
+  if (!r.author || GENERIC.test(r.author.trim())) return null;
+  const rows = all(`SELECT id, created FROM reviews WHERE store = ? AND app = ? AND author = ? AND id != ?`, r.store, r.app, r.author, r.id);
   return rows.filter((o) => !r.created || !o.created || o.created < r.created)
-    .find((o) => (r.title && o.title === r.title) || (head(r.body).length >= 20 && head(o.body) === head(r.body))) || null;
+    .sort((x, y) => (y.created || '').localeCompare(x.created || ''))[0] || null;
 }
 
 // Rows already split by the old behaviour: fold each newer twin into the review it edited, then drop it.
 // Runs on every node (deletes don't replicate), so a peer's copy of the twin goes too.
+// keep's own history, then the version being replaced, then anything the newer twin already carried.
+function foldHistory(keep, r) {
+  const mine = JSON.parse(pushHistory(keep, keep.history));
+  return JSON.stringify([...JSON.parse(r.history || '[]'), ...mine].sort((x, y) => (y.created || '').localeCompare(x.created || '')).slice(0, 20));
+}
+
 export function mergeEditedDuplicates() {
   let merged = 0;
   for (const r of all(`SELECT * FROM reviews ORDER BY created`)) {
@@ -67,10 +82,10 @@ export function mergeEditedDuplicates() {
     if (!twin) continue;
     const keep = get('SELECT * FROM reviews WHERE id = ?', twin.id);
     kvSet(`review-alias:${r.id}`, keep.id);
-    exec(`UPDATE reviews SET rating = ?, title = ?, body = ?, created = ?, prev_rating = CASE WHEN rating IS NOT ? THEN rating ELSE prev_rating END,
+    exec(`UPDATE reviews SET history = ?, rating = ?, title = ?, body = ?, created = ?, prev_rating = CASE WHEN rating IS NOT ? THEN rating ELSE prev_rating END,
         edited_at = COALESCE(edited_at, ?), version = COALESCE(?, version), response = COALESCE(?, response), responded_at = COALESCE(?, responded_at),
         draft_reply = COALESCE(draft_reply, ?) WHERE id = ?`,
-    r.rating, r.title, r.body, r.created, r.rating, r.fetched ?? now(), r.version, r.response, r.responded_at, r.draft_reply, keep.id);
+    foldHistory(keep, r), r.rating, r.title, r.body, r.created, r.rating, r.fetched ?? now(), r.version, r.response, r.responded_at, r.draft_reply, keep.id);
     exec('DELETE FROM reviews WHERE id = ?', r.id);
     merged++;
   }

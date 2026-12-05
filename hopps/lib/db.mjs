@@ -119,6 +119,7 @@ export function open(path = DB_PATH) {
   try { db.exec('ALTER TABLE jobs ADD COLUMN result TEXT'); } catch { /* already there */ }
   try { db.exec('ALTER TABLE reviews ADD COLUMN prev_rating INTEGER'); } catch { /* already there */ }
   try { db.exec('ALTER TABLE reviews ADD COLUMN edited_at TEXT'); } catch { /* already there */ }
+  try { db.exec('ALTER TABLE reviews ADD COLUMN history TEXT'); } catch { /* already there */ }
   try { db.exec('ALTER TABLE jobs ADD COLUMN followup TEXT'); } catch { /* already there */ }
   // Where the drafted reply stands relative to the fix: fixed | in_review:<version> | live:<version>.
   try { db.exec('ALTER TABLE tickets ADD COLUMN reply_stage TEXT'); } catch { /* already there */ }
