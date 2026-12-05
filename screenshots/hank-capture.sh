@@ -104,3 +104,24 @@ hank_capture() {
 	echo ""; echo "==> Raw captures in $out (manifest.json lists every frame)"
 	return $rc
 }
+
+# hank_capture_duo — the iPhone Duo legs. The fold cannot be scripted, so two Duo simulators must already be booted,
+# one folded (cover lit) and one unfolded (inner lit); this never boots, reboots, erases or shuts one down (that would
+# drop the posture). The scenes file takes "device": "${DEVICE_DUO_COVER}" / "${DEVICE_DUO_INNER}" with "boot": false;
+# Hank photographs whichever panel is lit. Needs BUNDLE_ID, PROJECT, SCHEME, SCENES_FILE (and optionally OUT_DIR, DERIVED_PREFIX).
+hank_capture_duo() {
+	local root="${PROJECT_ROOT:-$PWD}"
+	local hank="${HANK_BIN:-$CAPTURE_LIB_DIR/../hank/target/release/hank}"
+	[ -x "$hank" ] || { echo "hank not built: cargo build --release in _shared/hank (or set HANK_BIN)" >&2; return 2; }
+	local out="${HANK_SHOTS_OUT:-${OUT_DIR:-$root/screenshots}}"
+	[ "${XCODEGEN:-0}" = "1" ] && { echo "==> Generating Xcode project"; xcodegen generate >/dev/null 2>&1 || true; }
+	cap_duo_prepare "$PROJECT" "$SCHEME" "$BUNDLE_ID" "${DERIVED_PREFIX:-$HOME/Library/Developer/Xcode/DerivedData/$(basename "$root" | tr ' ' '-')-hank-duo}" || return 1
+	[ "${CAP_SKIP_BASE:-0}" = "1" ] || rm -rf "${out:?}/iphone-duo-cover" "${out:?}/iphone-duo-inner"
+	export DEVICE_DUO_COVER="sim:$DUO_COVER_UDID" DEVICE_DUO_INNER="sim:$DUO_INNER_UDID"
+	export HANK_LOCALES="${HANK_LOCALES:-$(cap_locales)}"
+	local rc=0
+	echo ""; echo "==> hank shots (Duo cover + inner)"
+	"$hank" shots "$root/$SCENES_FILE" --out "$out" ${HANK_SHOTS_ARGS:-} || rc=$?
+	echo ""; echo "==> Raw captures in $out (manifest.json lists every frame)"
+	return $rc
+}

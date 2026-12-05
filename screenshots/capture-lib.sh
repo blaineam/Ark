@@ -412,7 +412,7 @@ cap_duo_active() {
 import re,sys
 t=sys.stdin.read()
 for blk in re.split(r"(?m)^\? \d+: ", t)[1:]:
-    if "active: true" not in blk: continue
+    if "active: true" not in blk and "primary: true" not in blk: continue   # newer OS builds mark the lit panel "primary"
     m=re.search(r"nativeSize: \(([\d.]+), ([\d.]+)\)", blk)
     if m: print("cover" if min(float(m.group(1)),float(m.group(2)))<1500 else "inner"); break
 '
