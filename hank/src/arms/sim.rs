@@ -55,9 +55,14 @@ fn is_shutdown_state(msg: &str) -> bool {
     msg.contains("current state: Shutdown") || msg.contains("current state: Shutting Down")
 }
 
+/// CoreSimulatorService itself died or restarted under load (`Mach error -308 - (ipc/mig) server died`, `Connection invalid`).
+fn is_service_died(msg: &str) -> bool {
+    msg.contains("server died") || msg.contains("Mach error -308") || msg.contains("CoreSimulatorService connection") || msg.contains("Connection invalid")
+}
+
 /// `simctl spawn` against a device that was torn down under load fails with a launch-host error (code 3) or a shutdown state.
 fn is_spawn_lost(msg: &str) -> bool {
-    is_shutdown_state(msg) || msg.contains("SimLaunchHostService") || msg.contains("Unable to boot") || msg.contains("not booted")
+    is_shutdown_state(msg) || is_service_died(msg) || msg.contains("SimLaunchHostService") || msg.contains("Unable to boot") || msg.contains("not booted")
 }
 
 /// Run a `simctl spawn` command; when the device was lost, boot it again and retry (up to 3 times).
@@ -289,7 +294,7 @@ impl Arm for Sim {
         let mut last = sc(&a, LAUNCH_T);
         for _ in 0..3 {
             match &last {
-                Err(e) if is_shutdown_state(&e.to_string()) => {
+                Err(e) if is_shutdown_state(&e.to_string()) || is_service_died(&e.to_string()) => {
                     thread::sleep(Duration::from_secs(6));
                     if let Err(b) = self.boot(id) {
                         last = Err(b);
@@ -391,6 +396,8 @@ mod tests {
         assert!(is_shutdown_state("Unable to lookup in current state: Shutting Down"));
         assert!(is_shutdown_state("x current state: Shutdown"));
         assert!(!is_shutdown_state("current state: Booted"));
+        assert!(is_service_died("The operation couldn’t be completed. (Mach error -308 - (ipc/mig) server died)"));
+        assert!(!is_service_died("app crashed"));
         assert!(is_spawn_lost("Underlying error (domain=com.apple.SimLaunchHostService.RequestError, code=3)"));
         assert!(!is_spawn_lost("defaults: unknown domain"));
     }
