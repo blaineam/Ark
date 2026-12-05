@@ -105,30 +105,53 @@ hank_capture() {
 	return $rc
 }
 
-# hank_capture_duo — the iPhone Duo legs. The fold cannot be scripted, so two Duo simulators must already be booted,
-# one folded (cover lit) and one unfolded (inner lit); this never boots, reboots, erases or shuts one down (that would
-# drop the posture). An app may define hank_pre_scenes "<udid>" "<key>" (seed files) and DUO_PLAN. The scenes file takes "device": "${DEVICE_DUO_COVER}" / "${DEVICE_DUO_INNER}" with "boot": false;
-# Hank photographs whichever panel is lit. Needs BUNDLE_ID, PROJECT, SCHEME, SCENES_FILE (and optionally OUT_DIR, DERIVED_PREFIX).
+# hank_capture_duo — the iPhone Duo legs. With TWO booted Duo simulators, one folded and one unfolded, nothing moves. With ONE, Hank
+# puts it in each target's posture in turn (target "posture", set by duo_plan.py) through HANK_POSTURE_CMD, a command that gets
+# HANK_UDID and HANK_POSE=closed|open and moves the hinge (simctl cannot; without it Hank waits for you to fold/unfold in Xcode's
+# device hub). Never erases or reboots a Duo (a reboot drops the unfolded posture). An app may define hank_pre_scenes "<udid>" "<key>"
+# (seed files) and DUO_PLAN. The scenes file takes "device": "${DEVICE_DUO_COVER}" / "${DEVICE_DUO_INNER}" with "boot": false; Hank
+# photographs whichever panel is lit. Needs BUNDLE_ID, PROJECT, SCHEME, SCENES_FILE (and optionally OUT_DIR, DERIVED_PREFIX).
 hank_capture_duo() {
 	local root="${PROJECT_ROOT:-$PWD}"
 	local hank="${HANK_BIN:-$CAPTURE_LIB_DIR/../hank/target/release/hank}"
 	[ -x "$hank" ] || { echo "hank not built: cargo build --release in _shared/hank (or set HANK_BIN)" >&2; return 2; }
 	local out="${HANK_SHOTS_OUT:-${OUT_DIR:-$root/screenshots}}"
 	[ "${XCODEGEN:-0}" = "1" ] && { echo "==> Generating Xcode project"; xcodegen generate >/dev/null 2>&1 || true; }
-	cap_duo_prepare "$PROJECT" "$SCHEME" "$BUNDLE_ID" "${DERIVED_PREFIX:-$HOME/Library/Developer/Xcode/DerivedData/$(basename "$root" | tr ' ' '-')-hank-duo}" "${BUILD_SDK:-iphonesimulator}" || return 1
-	if declare -F hank_pre_scenes >/dev/null; then hank_pre_scenes "$DUO_COVER_UDID" iphone-duo-cover; hank_pre_scenes "$DUO_INNER_UDID" iphone-duo-inner; fi
+	local derived="${DERIVED_PREFIX:-$HOME/Library/Developer/Xcode/DerivedData/$(basename "$root" | tr ' ' '-')-hank-duo}"
+	cap_duo_sims
+	if [ -n "$DUO_COVER_UDID" ] && [ -n "$DUO_INNER_UDID" ]; then
+		# two Duo simulators, one folded and one unfolded: no hinge move is needed
+		cap_duo_prepare "$PROJECT" "$SCHEME" "$BUNDLE_ID" "$derived" "${BUILD_SDK:-iphonesimulator}" || return 1
+	else
+		# one Duo simulator serves both panels in turn; Hank moves the hinge between the two targets through HANK_POSTURE_CMD
+		local one="${DUO_COVER_UDID:-$DUO_INNER_UDID}"
+		if [ -z "$one" ]; then
+			one="$(xcrun simctl list devices -j | python3 -I -c '
+import json,sys
+for rt,ds in json.load(sys.stdin)["devices"].items():
+    for d in ds:
+        if "Duo" in d.get("name","") and d.get("isAvailable",True): print(d["udid"]); raise SystemExit')"
+			[ -n "$one" ] || { echo "  ✗ no iPhone Duo simulator exists" >&2; return 1; }
+			cap_boot "$one"; xcrun simctl bootstatus "$one" -b >/dev/null
+		fi
+		[ -n "${HANK_POSTURE_CMD:-}" ] || echo "  note: one Duo simulator and no HANK_POSTURE_CMD — the second panel needs the device folded/unfolded by hand" >&2
+		DUO_BUNDLE_ID="$BUNDLE_ID"; export DUO_BUNDLE_ID
+		xcrun simctl ui "$one" appearance light >/dev/null 2>&1 || true
+		echo "  Building…"
+		cap_build_install "$one" "$PROJECT" "$SCHEME" "$BUNDLE_ID" "$derived" "${BUILD_SDK:-iphonesimulator}" || return 1
+		DUO_COVER_UDID="$one"; DUO_INNER_UDID="$one"
+	fi
+	if declare -F hank_pre_scenes >/dev/null; then hank_pre_scenes "$DUO_COVER_UDID" iphone-duo-cover; [ "$DUO_INNER_UDID" = "$DUO_COVER_UDID" ] || hank_pre_scenes "$DUO_INNER_UDID" iphone-duo-inner; fi
 	[ "${CAP_SKIP_BASE:-0}" = "1" ] || rm -rf "${out:?}/iphone-duo-cover" "${out:?}/iphone-duo-inner"
 	export DEVICE_DUO_COVER="sim:$DUO_COVER_UDID" DEVICE_DUO_INNER="sim:$DUO_INNER_UDID"
 	export HANK_LOCALES="${HANK_LOCALES:-$(cap_locales)}"
 	local rc=0 scenes="$root/$SCENES_FILE"
 	# DUO_PLAN=(01:inner 02:cover ...): each scene is shot once, on its own panel (the scenes file lists them in plan order)
-	if [ -n "${DUO_PLAN+x}" ] && [ ${#DUO_PLAN[@]} -gt 0 ]; then
-		scenes="$(mktemp "${TMPDIR:-/tmp}/hank-duo.XXXXXX")"
-		python3 "$CAPTURE_LIB_DIR/duo_plan.py" "$root/$SCENES_FILE" "$scenes" "${DUO_PLAN[@]}" || return 1
-	fi
+	scenes="$(mktemp "${TMPDIR:-/tmp}/hank-duo.XXXXXX")"
+	python3 "$CAPTURE_LIB_DIR/duo_plan.py" "$root/$SCENES_FILE" "$scenes" ${DUO_PLAN[@]+"${DUO_PLAN[@]}"} || return 1
 	echo ""; echo "==> hank shots (Duo cover + inner)"
 	"$hank" shots "$scenes" --out "$out" ${HANK_SHOTS_ARGS:-} || rc=$?
-	[ "$scenes" = "$root/$SCENES_FILE" ] || rm -f "$scenes"
+	rm -f "$scenes"
 	echo ""; echo "==> Raw captures in $out (manifest.json lists every frame)"
 	return $rc
 }

@@ -201,6 +201,16 @@ fn target(h: &Hank, t: &Value, scenes: &[Value], base: &Path) -> Vec<Value> {
             }
         }
     }
+    // `posture`: a two-panel simulator (iPhone Duo) is put in `cover` (folded) or `inner` (unfolded) posture first (see sim::ensure_posture);
+    // targets on the same device take turns, so one simulator can serve both panels
+    if let Some(want) = t["posture"].as_str() {
+        if let Some(udid) = dev.strip_prefix("sim:") {
+            if let Err(e) = crate::arms::sim::ensure_posture(udid, want) {
+                rows.push(fail_row("(posture)", e.to_string()));
+                return rows;
+            }
+        }
+    }
     if t["prepare"].as_bool() != Some(false) {
         // Arms without store-prep (browsers, VMs) simply skip it.
         let _ = h.exec("prepare_shots", &json!({"device": dev, "appearance": t["appearance"]}));

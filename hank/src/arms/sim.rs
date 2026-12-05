@@ -97,7 +97,7 @@ fn parse_displays(enumerate: &str) -> Vec<(u32, String)> {
 /// Width (points of native size, the smaller side) of the panel that is lit, from `devicectl device info displays`.
 fn active_panel_min_side(displays: &str) -> Option<f64> {
     for blk in displays.split("\n? ").skip(1) {
-        if !(blk.contains("active: true") || blk.contains("primary: true")) {
+        if !(blk.contains("backlight is on") || blk.contains("active: true")) {
             continue;
         }
         let r = blk.split("nativeSize: (").nth(1)?;
@@ -119,6 +119,52 @@ fn duo_lit_display(id: &str) -> Option<String> {
     // the cover panel is the narrower one (native short side under 1500 px)
     let want = if side < 1500.0 { ports.iter().min_by_key(|p| p.0) } else { ports.iter().max_by_key(|p| p.0) };
     want.map(|p| p.1.clone())
+}
+
+/// Which panel of a two-panel simulator is lit, `cover` or `inner`; None for an ordinary device. The lit one is the panel with its
+/// backlight on (newer OS builds keep `primary`/`active` on the cover whatever the posture).
+pub fn lit_panel(id: &str) -> Option<&'static str> {
+    let ports = parse_displays(&sc(&["io", id, "enumerate"], T).ok()?);
+    if ports.len() < 2 {
+        return None;
+    }
+    let dc = run("xcrun", &["devicectl", "device", "info", "displays", "--device", id], T).ok()?;
+    let side = active_panel_min_side(&String::from_utf8_lossy(&dc.stdout))?;
+    Some(if side < 1500.0 { "cover" } else { "inner" })
+}
+
+/// Get a two-panel simulator into `want` (`cover` = folded, `inner` = unfolded). Folding cannot be done with `simctl`, so a backend does
+/// the move: the command in HANK_POSTURE_CMD, run through `sh -c` with HANK_UDID and HANK_POSE (`closed` or `open`) set. With no backend
+/// (or when it does not get there in time) the error says which way to flip the device.
+pub fn ensure_posture(id: &str, want: &str) -> Result<()> {
+    if want != "cover" && want != "inner" {
+        return fail("posture is `cover` (folded) or `inner` (unfolded)");
+    }
+    let pose = if want == "cover" { "closed" } else { "open" };
+    let mut tried = false;
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    loop {
+        match lit_panel(id) {
+            Some(p) if p == want => return Ok(()),
+            None => return fail(format!("{id} is not a two-panel simulator (or its displays cannot be read)")),
+            _ => {}
+        }
+        if !tried {
+            tried = true;
+            if let Ok(cmd) = std::env::var("HANK_POSTURE_CMD") {
+                if !cmd.trim().is_empty() {
+                    let _ = std::process::Command::new("sh").arg("-c").arg(&cmd).env("HANK_UDID", id).env("HANK_POSE", pose).status();
+                }
+            }
+        }
+        if std::time::Instant::now() > deadline {
+            return fail(format!(
+                "{id} is not showing its {want} panel: {} it (Xcode's device hub), or set HANK_POSTURE_CMD to a command that moves the hinge (it gets HANK_UDID and HANK_POSE={pose})",
+                if want == "cover" { "fold" } else { "unfold" }
+            ));
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
 }
 
 /// Split `bundle arg arg...` on whitespace (arguments are passed straight to simctl, never to a shell).
@@ -339,8 +385,9 @@ mod tests {
         assert_eq!(p, vec![(1398, "AAAA-1".to_string()), (2007, "BBBB-2".to_string())]);
         let d = "Displays:\n? 0: x\n  active: false\n  nativeSize: (2007.0, 2853.0)\n? 1: y\n  active: true\n  nativeSize: (1398.0, 2034.0)\n";
         assert_eq!(active_panel_min_side(d), Some(1398.0));
-        let newer = "Current Displays:\n? 1: LCD (primary):\n    ? nativeSize: (1398.0, 2034.0)\n    ? primary: true\n? 3: LCD-1:\n    ? nativeSize: (2007.0, 2853.0)\n    ? primary: false\n";
-        assert_eq!(active_panel_min_side(newer), Some(1398.0));
+        // newer OS builds: `primary`/`(active)` stay on the cover panel; the lit one is the one with its backlight on
+        let newer = "Current Displays:\n? 1: LCD (primary) (active):\n    ? nativeSize: (1398.0, 2034.0)\n    ? primary: true\n    ? backlightState: backlight is off\n? 3: LCD-1:\n    ? nativeSize: (2007.0, 2853.0)\n    ? primary: false\n    ? backlightState: backlight is on and active\n";
+        assert_eq!(active_panel_min_side(newer), Some(2007.0));
     }
     #[test]
     fn launch_arguments_split_on_whitespace() {
