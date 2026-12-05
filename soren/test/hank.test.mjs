@@ -72,3 +72,14 @@ test('serve: a server that never answers fails the suite with its own output', a
   assert.equal(await waitForUrl('http://127.0.0.1:1/', 300), false);
   assert.ok((await freePort()) > 0);
 });
+
+test('serve: static serves a folder on the free port', async () => {
+  const d = dir();
+  writeFileSync(join(d, 'index.html'), '<title>hello</title>');
+  const s = await startServe({ static: '.' }, d);
+  try {
+    assert.equal(s.ok, true);
+    const body = await new Promise((res) => { import('node:http').then(({ default: h }) => h.get(s.url + '/', (r) => { let t = ''; r.on('data', (c) => { t += c; }); r.on('end', () => res(t)); })); });
+    assert.match(body, /hello/);
+  } finally { await s.stop(); }
+});

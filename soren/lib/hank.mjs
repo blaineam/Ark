@@ -45,7 +45,9 @@ export async function startServe(serve, root, baseEnv = {}) {
   vars.url = String(serve.url ? fill(serve.url, { port, url: '' }) : `http://127.0.0.1:${port}`).replace(/\/$/, '');
   const env = { ...process.env, ...baseEnv, PORT: String(port), SERVE_PORT: String(port), SERVE_URL: vars.url };
   for (const [k, v] of Object.entries(serve.env || {})) env[k] = fill(v, vars);
-  const child = spawn(serve.cmd, (serve.args || []).map((a) => fill(a, vars)), { cwd: abs(root, serve.cwd), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // `static: 'dir'` serves that folder with Soren's own static server; otherwise `cmd`/`args` is the project's server
+  const [cmd, args] = serve.static ? [process.execPath, [join(HERE, 'static-serve.mjs'), abs(root, serve.static), String(port)]] : [serve.cmd, (serve.args || []).map((a) => fill(a, vars))];
+  const child = spawn(cmd, args, { cwd: abs(root, serve.cwd), env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   const take = (d) => { log += String(d); if (log.length > 20000) log = log.slice(-20000); };
   child.stdout.on('data', take); child.stderr.on('data', take);

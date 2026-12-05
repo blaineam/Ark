@@ -248,7 +248,8 @@ Hank cluster node has room instead of this machine; the suite reports which node
 `serve: { cmd: 'node', args: ['serve.mjs'], cwd: '.', url: 'http://127.0.0.1:{port}' }` and Soren starts it on a free port
 (`PORT`, `SERVE_PORT` and `SERVE_URL` are set; `{port}`/`{url}` fill into `args`, `env` and `url`), waits until `url` + `ready`
 (default `/`) answers, writes a copy of the flow with `${SERVE_URL}` and `${SERVE_PORT}` filled in, runs it, and always stops the
-server. A server that never comes up fails the suite with its output (`readyTimeoutMs`, default 60 s).
+server. A server that never comes up fails the suite with its output (`readyTimeoutMs`, default 60 s). For a plain static
+site use `serve: { static: 'docs' }` and Soren serves that folder itself.
 
 **Any suite: `lease`.** `lease: 'web'` (or `sim`, `emu`, `vm`, `build`) holds a Hank capacity slot of that class while the suite
 runs, so browser-driving suites (Playwright and friends) share one admission limit with Hank flows and agents.
