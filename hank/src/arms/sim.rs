@@ -133,8 +133,12 @@ pub fn lit_panel(id: &str) -> Option<&'static str> {
     Some(if side < 1500.0 { "cover" } else { "inner" })
 }
 
+const CLAUDE_HINGE_HELPER: &str = "/Applications/Claude.app/Contents/Helpers/Claude iOS Sim.app/Contents/MacOS/claude-ios-sim";
+const HINGE_SCRIPT: &str = include_str!("../../guest/duo/hinge.py");
+
 /// Get a two-panel simulator into `want` (`cover` = folded, `inner` = unfolded). Folding cannot be done with `simctl`, so a backend does
-/// the move: the command in HANK_POSTURE_CMD, run through `sh -c` with HANK_UDID and HANK_POSE (`closed` or `open`) set. With no backend
+/// the move: the command in HANK_POSTURE_CMD, run through `sh -c` with HANK_UDID and HANK_POSE (`closed` or `open`) set. With no command, the hinge
+/// helper inside the Claude desktop app is used when it is installed (guest/duo/hinge.py). With no backend
 /// (or when it does not get there in time) the error says which way to flip the device.
 pub fn ensure_posture(id: &str, want: &str) -> Result<()> {
     if want != "cover" && want != "inner" {
@@ -151,9 +155,22 @@ pub fn ensure_posture(id: &str, want: &str) -> Result<()> {
         }
         if !tried {
             tried = true;
-            if let Ok(cmd) = std::env::var("HANK_POSTURE_CMD") {
-                if !cmd.trim().is_empty() {
+            match std::env::var("HANK_POSTURE_CMD") {
+                Ok(cmd) if !cmd.trim().is_empty() => {
                     let _ = std::process::Command::new("sh").arg("-c").arg(&cmd).env("HANK_UDID", id).env("HANK_POSE", pose).status();
+                }
+                // no backend given: the simulator helper inside the Claude desktop app, when it is installed
+                _ => {
+                    let helper = std::env::var("HANK_HINGE_HELPER").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| CLAUDE_HINGE_HELPER.to_string());
+                    if std::path::Path::new(&helper).exists() {
+                        use std::io::Write;
+                        if let Ok(mut c) = std::process::Command::new("python3").arg("-").env("HANK_UDID", id).env("HANK_POSE", pose).stdin(std::process::Stdio::piped()).spawn() {
+                            if let Some(mut si) = c.stdin.take() {
+                                let _ = si.write_all(HINGE_SCRIPT.as_bytes());
+                            }
+                            let _ = c.wait();
+                        }
+                    }
                 }
             }
         }
