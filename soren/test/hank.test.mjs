@@ -52,3 +52,23 @@ test('exit 75 reads as no capacity, not a failure of the app', async () => {
   assert.equal(r.ok, false);
   assert.match(r.summary, /no capacity/);
 });
+
+import { startServe, waitForUrl, freePort } from '../lib/hank.mjs';
+test('serve: a project server starts on a free port, is waited for, is filled into the flow and is stopped', async () => {
+  const d = dir();
+  writeFileSync(join(d, 'srv.mjs'), "import http from 'node:http'; http.createServer((q,r)=>r.end('hi')).listen(Number(process.env.PORT),'127.0.0.1');");
+  writeFileSync(join(d, 'flow.json'), '{"steps":[{"do":"open_url","url":"${SERVE_URL}/x"}]}');
+  const fake = join(d, 'fakehank.sh');
+  writeFileSync(fake, '#!/bin/sh\ngrep -q "http://127.0.0.1:" "$2" || exit 3\necho "ok    0 open_url"\nexit 0\n', { mode: 0o755 });
+  const r = await runHank({ name: 's', flow: 'flow.json', bin: fake, serve: { cmd: process.execPath, args: ['srv.mjs'], cwd: '.' } }, { root: d, log() {} });
+  assert.equal(r.ok, true, r.output);
+});
+test('serve: a server that never answers fails the suite with its own output', async () => {
+  const d = dir();
+  writeFileSync(join(d, 'flow.json'), '{"steps":[]}');
+  const s = await startServe({ cmd: process.execPath, args: ['-e', 'console.log("boom");process.exit(1)'], readyTimeoutMs: 3000 }, d);
+  assert.equal(s.ok, false);
+  await s.stop();
+  assert.equal(await waitForUrl('http://127.0.0.1:1/', 300), false);
+  assert.ok((await freePort()) > 0);
+});

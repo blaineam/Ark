@@ -3,7 +3,9 @@
 // ask for devices at once without overloading the host. See ../hank/README.md.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import http from 'node:http';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +16,45 @@ export function hankBin(suite = {}, env = process.env) {
   if (suite.bin) return existsSync(suite.bin) ? suite.bin : null; // an explicit path never falls back
   const candidates = [ env.HANK_BIN, join(HERE, '..', '..', 'hank', 'target', 'release', 'hank'), join(HERE, '..', '..', 'hank', 'target', 'debug', 'hank')];
   return candidates.find((p) => p && existsSync(p)) || null;
+}
+
+/// A free local TCP port.
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
+  });
+}
+
+const fill = (v, vars) => String(v).replace(/\{(port|url)\}|\$\{(SERVE_PORT|SERVE_URL)\}/g, (_, a, b) => vars[(a || b).toLowerCase().replace('serve_', '')]);
+
+/// Poll `url` until it answers with a status below 500, or give up after `timeoutMs`.
+export async function waitForUrl(url, timeoutMs, probe = (u) => new Promise((res) => { http.get(u, (r) => { r.resume(); res(r.statusCode < 500); }).on('error', () => res(false)); })) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) { if (await probe(url)) return true; await new Promise((r) => setTimeout(r, 300)); }
+  return false;
+}
+
+/// `serve: { cmd, args, cwd, env, url, readyTimeoutMs }`: the project's own server, started on a free port for the length of the flow.
+/// `{port}` and `{url}` (or `${SERVE_PORT}` / `${SERVE_URL}`) are filled into args, env, url and the flow file, so a flow can say
+/// `"url": "${SERVE_URL}/index.html"`. The server is always stopped afterwards.
+export async function startServe(serve, root, baseEnv = {}) {
+  const port = serve.port && serve.port !== 'auto' ? Number(serve.port) : await freePort();
+  const vars = { port, url: '' };
+  vars.url = String(serve.url ? fill(serve.url, { port, url: '' }) : `http://127.0.0.1:${port}`).replace(/\/$/, '');
+  const env = { ...process.env, ...baseEnv, PORT: String(port), SERVE_PORT: String(port), SERVE_URL: vars.url };
+  for (const [k, v] of Object.entries(serve.env || {})) env[k] = fill(v, vars);
+  const child = spawn(serve.cmd, (serve.args || []).map((a) => fill(a, vars)), { cwd: abs(root, serve.cwd), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  const take = (d) => { log += String(d); if (log.length > 20000) log = log.slice(-20000); };
+  child.stdout.on('data', take); child.stderr.on('data', take);
+  let exited = false;
+  child.on('exit', () => { exited = true; });
+  child.on('error', () => { exited = true; });
+  const ok = await Promise.race([waitForUrl(vars.url + (serve.ready || '/'), serve.readyTimeoutMs || 60_000), new Promise((r) => { const t = setInterval(() => { if (exited) { clearInterval(t); r(false); } }, 200); })]);
+  const stop = () => new Promise((resolve) => { if (exited) return resolve(); child.once('exit', resolve); child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 3000); });
+  return { ok, url: vars.url, port, vars, log: () => log, stop };
 }
 
 export function configError(suite, root) {
@@ -49,8 +90,19 @@ export async function runHank(suite, ctx) {
   if (!bin) return done(false, 'hank binary not found: build it with `cargo build --release` in _shared/hank, or set HANK_BIN');
   const outDir = abs(ctx.root, suite.out || join('soren-artifacts', String(suite.name).replace(/[^a-z0-9]+/gi, '-')));
   mkdirSync(outDir, { recursive: true });
-  const args = buildArgs(suite, ctx.root, outDir);
-  return new Promise((resolve) => {
+  let server = null;
+  let runSuite = suite;
+  if (suite.serve) {
+    server = await startServe(suite.serve, ctx.root, ctx.env || {});
+    if (!server.ok) { const log = server.log(); await server.stop(); return done(false, `server did not come up at ${server.url}`, log); }
+    ctx.log?.(`serving at ${server.url}`);
+    const flowText = fill(readFileSync(abs(ctx.root, suite.flow), 'utf8'), server.vars);
+    const flowOut = join(outDir, '.flow.json');
+    writeFileSync(flowOut, flowText);
+    runSuite = { ...suite, flow: flowOut };
+  }
+  const args = buildArgs(runSuite, ctx.root, outDir);
+  const result = await new Promise((resolve) => {
     let out = '';
     const child = spawn(bin, args, { cwd: abs(ctx.root, suite.cwd), env: { ...process.env, ...(ctx.env || {}), ...(suite.env || {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
     const timer = setTimeout(() => child.kill('SIGKILL'), suite.timeoutMs || 20 * 60_000);
@@ -66,6 +118,8 @@ export async function runHank(suite, ctx) {
       resolve(done(code === 0, code === 0 ? `${steps} step(s) ok${where}` : code === 75 ? `no capacity${where || ' (cluster busy)'}` : `exit ${code}${where}`, out));
     });
   });
+  if (server) await server.stop();
+  return result;
 }
 runHank.ready = (suite = {}) => {
   const bin = hankBin(suite);

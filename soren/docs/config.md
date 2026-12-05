@@ -244,6 +244,15 @@ Set `cluster: true` (or `{ needs: 'sim', labels: { os: 'macos' }, waitSecs: 1800
 Hank cluster node has room instead of this machine; the suite reports which node ran it, and reads "no capacity"
 (not a failure of the app) when every node was busy.
 
+**Web projects: `serve`.** A flow that drives a browser needs the project's own server. Add
+`serve: { cmd: 'node', args: ['serve.mjs'], cwd: '.', url: 'http://127.0.0.1:{port}' }` and Soren starts it on a free port
+(`PORT`, `SERVE_PORT` and `SERVE_URL` are set; `{port}`/`{url}` fill into `args`, `env` and `url`), waits until `url` + `ready`
+(default `/`) answers, writes a copy of the flow with `${SERVE_URL}` and `${SERVE_PORT}` filled in, runs it, and always stops the
+server. A server that never comes up fails the suite with its output (`readyTimeoutMs`, default 60 s).
+
+**Any suite: `lease`.** `lease: 'web'` (or `sim`, `emu`, `vm`, `build`) holds a Hank capacity slot of that class while the suite
+runs, so browser-driving suites (Playwright and friends) share one admission limit with Hank flows and agents.
+
 ### Running suites on the Hank cluster (`remote`)
 
 `cargo` and `cmd` suites can opt in to run on a Hank cluster node instead of this machine:

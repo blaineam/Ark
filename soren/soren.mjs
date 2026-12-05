@@ -26,6 +26,7 @@ import {
   androidHomeOf, javaHomeOf, javaBin, adbPath, emulatorPath, listAvds, utmctlOf, utmList,
 } from './lib/runners.mjs';
 import { printTable, writeJUnit, toJson } from './lib/report.mjs';
+import { withHankLease } from './lib/hanklease.mjs';
 import { startRun, finishRun, waitTurn } from './lib/history.mjs';
 import { importHistory } from './lib/import-history.mjs';
 import { askSecret } from './lib/prompt.mjs';
@@ -69,7 +70,8 @@ async function runSuite(project, suiteName, { quiet = false } = {}) {
   const ctx = { root: project.root, project: project.name, env: process.env, quiet, mask: MASK, log: (m) => console.log(`   ${c.dim('│')} ${maskText(m, MASK)}`) };
   if (!quiet) step(`${suiteName} ${c.dim(`(${suite.type}${suite.description ? ' · ' + suite.description : ''})`)}`);
   try {
-    const r = await runner(suite, ctx);
+    // `lease: 'web'` (or sim, emu, vm, build): hold a Hank capacity slot of that class while the suite runs
+    const r = suite.lease ? await withHankLease(String(suite.lease), { log: ctx.log }, () => runner(suite, ctx)) : await runner(suite, ctx);
     if (!quiet) (r.skipped ? skip : r.ok ? ok : err)(`${suiteName}: ${r.summary}`);
     return r;
   } catch (e) {
