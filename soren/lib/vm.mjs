@@ -150,20 +150,39 @@ const defaultTartStart = (bin, name) => {
 
 export async function ensureTartGuest(cfg, { log, tart = 'tart', run = (c, a, t = 30_000) => spawnSync(c, a, { encoding: 'utf8', timeout: t }),
   start = defaultTartStart, wait = sleep, now = Date.now, ensure = ensureHost } = {}) {
-  const first = ensure(cfg);
-  if (!first.error || cfg.autoStart === false) return first;
+  // An explicit host is the user's choice. Otherwise the guest is the VM named tartName and no other:
+  // network discovery takes whichever VM answers the key, and a clone of the guest does.
+  const explicit = Boolean(cfg.host);
+  if (explicit) {
+    const first = ensure(cfg);
+    if (!first.error || cfg.autoStart === false) return first;
+  }
+  const fail = (why) => ({ cfg, error: `Tart VM "${cfg.tartName}" is not reachable over SSH (${why})` });
 
   const listed = run(tart, ['list', '--format', 'json']);
   if (listed.status !== 0) {
     const why = listed.error?.code === 'ENOENT' ? 'tart is not installed (brew install cirruslabs/cli/tart)' : String(listed.stderr || listed.error || '').trim().split('\n')[0] || 'no output';
-    return { ...first, error: `${first.error} (auto-start skipped: tart list failed: ${why})` };
+    return fail(`tart list failed: ${why}`);
   }
   const vm = parseTartList(listed.stdout).find((v) => v.name === cfg.tartName);
-  if (!vm) return { ...first, error: `${first.error} (auto-start skipped: no Tart VM named "${cfg.tartName}"; see qa-vm/README.md, "Tart guest")` };
+  if (!vm) return fail(`no Tart VM named "${cfg.tartName}"; see qa-vm/README.md, "Tart guest"`);
+
+  // `tart ip` also answers for a stopped VM, from an old lease another VM may hold by now, so it is
+  // only asked once the VM is running.
+  const attempt = () => {
+    const ip = explicit ? null : run(tart, ['ip', vm.name], 15_000);
+    const host = explicit ? cfg.host : (ip.status === 0 ? String(ip.stdout).trim() : '');
+    return host ? ensure({ ...cfg, host }) : null;
+  };
+  if (vm.running) {
+    const r = attempt();
+    if (r && !r.error) return r;
+  }
+  if (cfg.autoStart === false) return fail(vm.running ? 'SSH did not answer' : 'it is stopped and auto-start is off');
 
   if (!vm.running) {
     log?.(`QA VM ${vm.name} is stopped; starting it with tart`);
-    try { start(tart, vm.name); } catch (e) { return { ...first, error: `${first.error} (auto-start failed: ${e.message})` }; }
+    try { start(tart, vm.name); } catch (e) { return fail(`auto-start failed: ${e.message}`); }
   } else {
     log?.(`QA VM ${vm.name} is running; waiting for SSH`);
   }
@@ -171,13 +190,10 @@ export async function ensureTartGuest(cfg, { log, tart = 'tart', run = (c, a, t 
   const deadline = now() + cfg.bootTimeoutMs;
   while (now() < deadline) {
     await wait(5_000);
-    // `tart ip` is authoritative for a Tart guest; fall back to normal discovery if it has no answer yet
-    const ip = run(tart, ['ip', vm.name], 15_000);
-    const host = ip.status === 0 ? String(ip.stdout).trim() : '';
-    const r = ensure(host ? { ...cfg, host } : cfg);
-    if (!r.error) { log?.(`QA VM up: ${target(r.cfg)}`); return r; }
+    const r = attempt();
+    if (r && !r.error) { log?.(`QA VM up: ${target(r.cfg)}`); return r; }
   }
-  return { ...first, error: `${first.error} (started ${vm.name}, but SSH never answered within ${Math.round(cfg.bootTimeoutMs / 1000)}s)` };
+  return fail(`SSH never answered within ${Math.round(cfg.bootTimeoutMs / 1000)}s`);
 }
 
 // `utmctl list` text → [{ uuid, status, name }]

@@ -31,10 +31,21 @@ test('tart list output is parsed, junk is tolerated', () => {
   assert.deepEqual(parseTartList('not json'), []);
 });
 
-test('a reachable guest is used without touching tart', async () => {
+test('a reachable explicit host is used without touching tart', async () => {
   let ran = 0;
-  const r = await ensureHostStartingVm(cfgFor(), { run: () => { ran++; return { status: 0, stdout: '[]' }; }, ensure: fakeEnsure(1) });
+  const r = await ensureHostStartingVm(cfgFor({ host: '192.168.64.42' }), { run: () => { ran++; return { status: 0, stdout: '[]' }; }, ensure: fakeEnsure(1) });
   assert.equal(r.error, undefined); assert.equal(ran, 0);
+});
+
+test('a running guest is addressed by its own name, never by network discovery', async () => {
+  const seen = []; const started = [];
+  const run = (cmd, args) => args[0] === 'list'
+    ? { status: 0, stdout: LIST([{ Name: 'other-ci', Running: true }, { Name: 'soren', Running: true }]) }
+    : { status: 0, stdout: args[1] === 'soren' ? '192.168.64.6' : '192.168.64.9' };
+  const r = await ensureHostStartingVm(cfgFor(), { run, start: (b, n) => started.push(n), ensure: fakeEnsure(1, seen), ...clock() });
+  assert.equal(r.cfg.host, '192.168.64.6');
+  assert.deepEqual(seen, ['192.168.64.6'], 'discovery (an empty host) is never asked');
+  assert.deepEqual(started, []);
 });
 
 test('a stopped guest is started, its IP is taken from `tart ip`, then SSH is awaited', async () => {
@@ -64,10 +75,12 @@ test('missing tart, missing VM and a guest that never answers give actionable er
   assert.match(r.error, /SSH never answered within 20s/);
 });
 
-test('autoStart:false never touches tart', async () => {
-  let ran = 0;
-  const r = await ensureHostStartingVm(cfgFor({ autoStart: false }), { run: () => { ran++; return { status: 0, stdout: '[]' }; }, ensure: fakeEnsure(99) });
-  assert.ok(r.error); assert.equal(ran, 0);
+test('autoStart:false never starts a VM, and a stopped guest is an error rather than another VM', async () => {
+  const started = [], seen = [];
+  const run = (cmd, args) => args[0] === 'list' ? { status: 0, stdout: LIST([{ Name: 'soren', Running: false }]) } : { status: 0, stdout: '192.168.64.6' };
+  const r = await ensureHostStartingVm(cfgFor({ autoStart: false }), { run, start: (b, n) => started.push(n), ensure: fakeEnsure(1, seen) });
+  assert.match(r.error, /auto-start is off/);
+  assert.deepEqual(started, []); assert.deepEqual(seen, [], 'a stale lease address is not probed');
 });
 
 test('~/.soren/vm.json switches every vm suite to Tart, below env and the suite itself', () => {
