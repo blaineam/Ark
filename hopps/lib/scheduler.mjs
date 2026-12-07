@@ -8,6 +8,15 @@ import { log } from './brand.mjs';
 
 let running = null;
 
+// Collectors run one at a time, so one that never settles would stop all of them (a dead IMAP
+// socket froze the board for two days). The slowest real pass takes about 40 minutes.
+const COLLECTOR_LIMIT_MS = 2 * 3600_000;
+export async function withLimit(promise, ms) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`gave up after ${Math.round(ms / 60_000)} min`)), ms); });
+  try { return await Promise.race([promise, late]); } finally { clearTimeout(timer); }
+}
+
 // Nightly copy of the whole database (VACUUM INTO = consistent snapshot while running).
 // History Hopps collected is the only copy once a provider's retention window passes.
 async function backup(cfg) {
@@ -37,7 +46,7 @@ export async function runCollector(name, { force = false } = {}) {
   if (missing) { runSkip(name, missing); return { skipped: missing }; }
   try {
     const t0 = Date.now();
-    const detail = await c.collect(ctx);
+    const detail = await withLimit(c.collect(ctx), COLLECTOR_LIMIT_MS);
     runOk(name, `${detail} (${Math.round((Date.now() - t0) / 1000)}s)`);
     log(name, detail);
     // Triage needs Claude: only a worker queues it (a standby leader leaves new tickets for the Mac).

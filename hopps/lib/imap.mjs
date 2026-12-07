@@ -63,6 +63,8 @@ export class Imap {
   }
 
   cmd(command) {
+    // A dropped connection emits 'close' once: a command queued after it would never settle.
+    if (!this.sock || this.sock.destroyed || this.sock.writableEnded) return Promise.reject(new Error('IMAP connection closed'));
     const tag = `h${++this.n}`;
     return new Promise((resolve, reject) => {
       this.waiters.push({ tag, resps: [], resolve, reject });
