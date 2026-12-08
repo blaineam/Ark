@@ -47,3 +47,11 @@ docker rm -f hank-node
   the token can submit jobs, so that grants nothing new; never run untrusted jobs here.
 - `hank cluster exec` exit codes are clamped to 1-63 (64+ is reserved: 74 infrastructure, 75 busy, 124 timeout),
   so a failing `cargo test` (101) exits 63. Zero and non-zero are preserved.
+
+## Android emulator container
+
+`android-emulator/` runs a headless x86_64 Android emulator (API 35, Google APIs) on any Docker host with
+`/dev/kvm`, so a Mac does not have to run one. `emulator.sh build|start|stop` (with `DOCKER_HOST` pointing at the
+host). It listens on that host's loopback only (console `EMU_PORT`, adb `EMU_PORT+1`, default 5600/5601); reach it
+with an SSH tunnel. Choose ports nothing else holds: if the console port is taken, adb quietly talks to the other
+service and reports the device `offline`.
