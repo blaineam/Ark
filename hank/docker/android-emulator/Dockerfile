@@ -3,6 +3,7 @@
 FROM debian:bookworm-slim
 ARG API=35
 ARG TAG=google_apis
+ARG AVD=haven_phone
 ARG CMDLINE_TOOLS=11076708
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl unzip openjdk-17-jre-headless procps iproute2 \
@@ -19,8 +20,8 @@ RUN mkdir -p $ANDROID_HOME/cmdline-tools && cd /tmp \
     && $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "emulator" "system-images;android-${API};${TAG};x86_64"
 ENV PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 # Same shape as a mid-range phone: 1080x2400 at 420 dpi, 2 GB, a 6 GB data partition.
-RUN echo no | avdmanager create avd -n phone -k "system-images;android-${API};${TAG};x86_64" -d pixel_6 --force 2>/dev/null \
-    || echo no | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n phone -k "system-images;android-${API};${TAG};x86_64" -d pixel_6 --force \
-    ; printf 'hw.ramSize=2048\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\ndisk.dataPartition.size=6G\nhw.gpu.enabled=yes\nhw.keyboard=yes\n' >> /home/emu/.android/avd/phone.avd/config.ini
+RUN echo no | avdmanager create avd -n ${AVD} -k "system-images;android-${API};${TAG};x86_64" -d pixel_6 --force 2>/dev/null \
+    || echo no | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n ${AVD} -k "system-images;android-${API};${TAG};x86_64" -d pixel_6 --force \
+    ; printf 'hw.ramSize=2048\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\ndisk.dataPartition.size=6G\nhw.gpu.enabled=yes\nhw.keyboard=yes\n' >> /home/emu/.android/avd/${AVD}.avd/config.ini
 COPY --chown=emu entry.sh /home/emu/entry.sh
 ENTRYPOINT ["/home/emu/entry.sh"]
