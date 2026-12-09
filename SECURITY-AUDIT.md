@@ -1,7 +1,7 @@
 # Security Audit
 
 - **Last audit:** 2026-12-09 (AI-assisted, Claude, iterative loop)
-- **Audited commit:** d53f860 (full sha: see `git rev-parse d53f860`; HEAD after pass 1 fix)
+- **Audited commit:** d53f8600a45889d40810ef481dbe12c592e715ad
 - **Result:** clean with accepted risks, after 2 passes
 - **Method:** see AUDIT-PROMPT.md template (checklist + fix-until-clean loop)
 
@@ -9,7 +9,7 @@
 | # | Severity | Area | Summary | Fix commit |
 |---|----------|------|---------|------------|
 | 1 | Medium | Supply chain (hank) | `serde_json` 1.0.154 had RUSTSEC-2026-0650 (stack overflow parsing untrusted JSON, reachable from the node HTTP API), -0649 and -0659; `serde` 1.0.229 was yanked. Lockfile bumped to serde_json 1.0.157 / serde 1.0.230; `cargo audit` clean, 76 tests pass. | d53f860 |
-| 2 | Info | Repo hygiene | Dependabot now also covers the hank crates and the Docker base images. | next commit |
+| 2 | Info | Repo hygiene | Dependabot now also covers the hank crates and the Docker base images. | db7125f |
 
 ## Accepted risks (do not re-raise)
 - Hank SSH to throwaway local test VMs uses `StrictHostKeyChecking=no` / `UserKnownHostsFile=/dev/null` (guests are recreated each run, host-only networks).
