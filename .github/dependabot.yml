@@ -4,3 +4,15 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: cargo
+    directory: /hank
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /hopps/docker
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /hank/docker
+    schedule:
+      interval: weekly
