@@ -9,7 +9,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 NAME="${EMU_CONTAINER:-android-emulator}"
-PORT="${EMU_PORT:-5600}"
+PORT="${EMU_PORT:-5584}"
 case "${1:-}" in
   build) docker build -t android-emulator:local "$here" ;;
   start)
