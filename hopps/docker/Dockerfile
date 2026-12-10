@@ -3,7 +3,7 @@
 #   docker build -f hopps/docker/Dockerfile -t hopps:local .
 # This node collects, keeps a full copy of the data and serves the dashboard. Claude jobs and
 # Xcode builds stay on the Mac (a "worker"); actions here are forwarded to it.
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends chromium fonts-noto-color-emoji fonts-noto-cjk ca-certificates tini \
