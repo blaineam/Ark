@@ -91,6 +91,45 @@ isn't an Apple tier.
 > Play price is changed by hand in the Play Console (there is no API). Rocket
 > warns when the target is free; the warning is the whole point.
 
+## `rocket iap-price`
+
+```sh
+rocket iap-price EnterSpace                          # every IAP + subscription, with its base price
+rocket iap-price EnterSpace lifetime                 # one product: base territory, price now, scheduled changes
+rocket iap-price EnterSpace lifetime 149.99          # shows the plan
+rocket iap-price EnterSpace lifetime 149.99 --apply  # writes it, then reads it back
+rocket iap-price Parlor monthly 4.99 --apply         # subscription: equalized in every priced territory
+```
+
+`product` is the full product id, a unique id suffix (`lifetime` matches
+`com.example.App.lifetime`) or the product's name.
+
+**One-time IAPs** (consumable, non-consumable, non-renewing) work like the app
+price: `POST /v1/inAppPurchasePriceSchedules` with one manual price in the base
+territory and `startDate: null` replaces the schedule, and Apple derives every
+other territory. A manual override another territory had is dropped by that
+write; Rocket lists those territories before `--apply`. Tiers come from
+`GET /v2/inAppPurchases/{id}/pricePoints`.
+
+**Auto-renewable subscriptions** have no schedule: every territory has its own
+price rows. Rocket finds the base territory's tier (`--territory`, default
+USA), reads Apple's equalized point for every other territory
+(`/v1/subscriptionPricePoints/{id}/equalizations`) and posts one
+`subscriptionPrices` row per territory that already sells the subscription and
+whose price changes, effective now. Territories without a price are left alone
+(a write there fails `UNSUPPORTED_TERRITORY`).
+
+- **Increase:** `preserveCurrentPrice: true` by default, so existing
+  subscribers keep what they pay until they cancel and only new subscribers pay
+  more. `--raise-existing` moves everyone at renewal, after Apple's notice (and
+  consent where required).
+- **Decrease:** everyone moves to the lower price at their next renewal; the
+  preserve flag doesn't apply.
+- A price in effect can't be undone, only replaced. A territory may hold one
+  scheduled change; one already scheduled makes that territory's write fail
+  (Rocket warns first). A failed territory is reported and the run exits
+  non-zero; rerunning skips territories already at the target.
+
 ## `rocket compliance`
 
 One report per app, three surfaces, read-only (except `--attach`):

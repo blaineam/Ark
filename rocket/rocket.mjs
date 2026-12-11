@@ -13,6 +13,7 @@
 //   rocket compliance [app]      export-compliance + France/China/EU distribution audit
 //   rocket territories [app]     availability vs. policy (--apply writes)
 //   rocket price <app> [free]    base price (--apply writes)
+//   rocket iap-price <app> [product] [price]  IAP / subscription price (--apply writes)
 //   rocket draft <app> <version> ensure an editable draft version
 //   rocket submit <app> <ver>    attach the processed build + submit for review
 //   rocket packs <app>           Apple-hosted asset packs: what the next submit would attach
@@ -35,6 +36,7 @@ import { makeToken, asc, resolveApp, editableVersion, versionLocalization, patch
 import { loadMetadata, parseMetadata, parsePolicy, POLICY_FIELDS, toAscAttrs, toPlayListing, toMsListing, TEMPLATE, FIELDS, splitPlatformKey, sectionsOf } from './lib/metadata.mjs';
 import { EU27, SETS, expandTerritories, describeTerritories, parseAvailabilityPolicy, stripComments, readAvailability, applyAvailability, planAvailability } from './lib/territories.mjs';
 import { readPriceSchedule, findPricePoint, normalizePrice, setBasePrice, monetization } from './lib/pricing.mjs';
+import { listProducts, matchProduct, readIapSchedule, iapCurrentPrice, iapManualOverrides, findIapPricePoint, setIapBasePrice, readSubscriptionPrices, findSubPricePoint, subEqualizedPoints, planSubscriptionChange, createSubscriptionPrice } from './lib/iap.mjs';
 import { LOCALES, BIG8, SOURCE_LOCALE, resolveLocales, localeName, playCode, msCode } from './lib/locales.mjs';
 import { TRANSLATABLE, COPIED, loadGlossary, loadLocConfig, buildTranslatePrompt, buildCritiquePrompt, renderLocaleFile, localeDrift, lintTranslation, sourceHash } from './lib/loc.mjs';
 import { makePlayToken, play, editsInsert, editsCommit, editsDelete, uploadBundle, listBundles, tracksUpdate, listingsUpdate, playStatus, PLAY_TRACKS } from './lib/play.mjs';
@@ -393,6 +395,101 @@ async function priceOne(a, app, { price, apply, quiet }) {
   const nowAfter = after?.prices.find((p) => !p.startDate) || after?.prices[0];
   if (!nowAfter || normalizePrice(nowAfter.customerPrice) !== target) throw new Error(`write did not stick — schedule now reads ${nowAfter ? fmt(nowAfter) : '—'}`);
   ok(`price is ${target === '0.0' ? 'free' : `$${target}`} (base ${after.baseTerritory})`);
+}
+
+// `rocket iap-price <app> [product] [price] [--apply] [--raise-existing] [--territory USA]`
+// Bare: list every in-app purchase and subscription with its base price.
+// With a product (full id, id suffix like `lifetime`, or name): show it.
+// With a price: print the plan; --apply writes it. One-time IAPs get a
+// one-entry schedule in the base territory (Apple derives the rest);
+// subscriptions get one price per territory, equalized from the base
+// territory's point. Increases keep existing subscribers on their current
+// price unless --raise-existing. See docs/compliance.md.
+async function cmdIapPrice(name, product, price, { apply = false, raiseExisting = false, territory } = {}) {
+  if (!name) throw new Error('usage: rocket iap-price <app> [product] [price] [--apply]');
+  const cfg = await loadConfig();
+  const app = findApp(cfg, name);
+  const { a } = await api();
+  const rec = await resolveApp(a, app.bundleId);
+  if (!rec) throw new Error(`${app.name}: not in App Store Connect`);
+  const products = await listProducts(a, rec.id);
+  const money = (v) => v == null ? '—' : Number(v) === 0 ? 'free' : `$${normalizePrice(v)}`;
+
+  if (!product) {
+    step(`${rec.attributes.name} — in-app purchases`);
+    if (!products.length) { info('no in-app purchases or subscriptions'); return; }
+    for (const p of products) {
+      const now = p.kind === 'iap'
+        ? iapCurrentPrice(await readIapSchedule(a, p.id))
+        : (await readSubscriptionPrices(a, p.id))[territory || 'USA']?.now || null;
+      const kind = p.kind === 'sub' ? `sub ${p.period || ''}`.trim() : (p.type || 'iap').toLowerCase().replace(/_/g, '-');
+      console.log(`  ${c.bold((p.productId || p.id).padEnd(42))} ${kind.padEnd(22)} ${money(now?.customerPrice).padEnd(9)} ${c.dim(p.name || '')}`);
+    }
+    info(c.dim(`change one with: rocket iap-price ${app.name} <product> <price> [--apply]`));
+    return;
+  }
+
+  const p = matchProduct(products, product);
+  if (!p) throw new Error(`no in-app purchase or subscription matches "${product}" — run \`rocket iap-price ${app.name}\` to list them`);
+  step(`${rec.attributes.name} — ${p.productId} (${p.name || p.type})`);
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  if (p.kind === 'iap') {
+    const sched = await readIapSchedule(a, p.id);
+    const base = territory || sched?.baseTerritory || 'USA';
+    const now = iapCurrentPrice(sched);
+    info(`base territory ${base} · now: ${money(now?.customerPrice)}${now?.proceeds && Number(now.customerPrice) ? c.dim(` (proceeds $${now.proceeds})`) : ''}`);
+    for (const s of (sched?.prices || []).filter((x) => x.startDate && x.startDate > todayStr)) info(`scheduled ${s.startDate}${s.territory ? ` ${s.territory}` : ''}: ${money(s.customerPrice)}`);
+    if (price == null) return;
+    const target = normalizePrice(price);
+    if (now && normalizePrice(now.customerPrice) === target && base === sched?.baseTerritory) { ok(`already ${money(target)}`); return; }
+    const point = await findIapPricePoint(a, p.id, base, target);
+    if (!point) throw new Error(`no ${base} price tier at ${money(target)} — Apple's tiers are fixed; pick one that exists`);
+    console.log(`  ${c.yellow('~')} ${money(now?.customerPrice)} → ${money(target)}${Number(target) ? c.dim(` (proceeds $${point.proceeds})`) : ''}, effective now, every territory re-derived by Apple`);
+    const overrides = iapManualOverrides(sched);
+    if (overrides.length) warn(`manual prices in ${overrides.length} other territor${overrides.length === 1 ? 'y' : 'ies'} (${overrides.slice(0, 8).join(', ')}${overrides.length > 8 ? ', …' : ''}) will be replaced by Apple's derived prices`);
+    if (!apply) { info(c.dim('dry run — add --apply to write this to App Store Connect')); return; }
+    await setIapBasePrice(a, p.id, { baseTerritory: base, pricePointId: point.id });
+    const after = iapCurrentPrice(await readIapSchedule(a, p.id));
+    if (!after || normalizePrice(after.customerPrice) !== target) throw new Error(`write did not stick — ${p.productId} now reads ${money(after?.customerPrice)}`);
+    ok(`${p.productId} is ${money(target)} (base ${base})`);
+    return;
+  }
+
+  // auto-renewable subscription
+  const base = territory || 'USA';
+  const current = await readSubscriptionPrices(a, p.id);
+  const now = current[base]?.now;
+  info(`base territory ${base} · now: ${money(now?.customerPrice)}${now?.proceeds ? c.dim(` (proceeds $${now.proceeds})`) : ''} · priced in ${Object.values(current).filter((x) => x.now).length} territories`);
+  for (const s of current[base]?.scheduled || []) info(`scheduled ${s.startDate}: ${money(s.customerPrice)}`);
+  if (price == null) return;
+  const target = normalizePrice(price);
+  if (target === '0.0') throw new Error('a subscription can\'t be free — remove it from sale in App Store Connect instead');
+  const point = await findSubPricePoint(a, p.id, base, target);
+  if (!point) throw new Error(`no ${base} price tier at ${money(target)} — Apple's tiers are fixed; pick one that exists`);
+  const plan = planSubscriptionChange(current, await subEqualizedPoints(a, point), { raiseExisting });
+  const todo = plan.filter((x) => x.change !== 'same');
+  const ups = todo.filter((x) => x.change === 'increase').length;
+  const downs = todo.filter((x) => x.change === 'decrease').length;
+  console.log(`  ${c.yellow('~')} ${money(now?.customerPrice)} → ${money(target)} in ${base}${c.dim(` (proceeds $${point.proceeds})`)}, effective now · ${todo.length} territories change (${ups} up, ${downs} down), ${plan.length - todo.length} already there`);
+  if (ups) info(raiseExisting
+    ? 'increase: existing subscribers move to the new price at renewal, after Apple\'s notice (and consent, where required)'
+    : 'increase: existing subscribers keep what they pay now; new subscribers pay the new price (--raise-existing moves everyone)');
+  if (downs) info('decrease: everyone moves to the lower price at their next renewal');
+  const blocked = todo.filter((x) => x.scheduled);
+  if (blocked.length) warn(`${blocked.length} territor${blocked.length === 1 ? 'y has' : 'ies have'} a scheduled change already; Apple allows one, so those may fail — delete the scheduled one in App Store Connect first`);
+  if (!todo.length) { ok(`already ${money(target)}`); return; }
+  if (!apply) { info(c.dim('dry run — add --apply to write this to App Store Connect (a price in effect can\'t be undone, only replaced)')); return; }
+  let failed = 0;
+  for (const [i, x] of todo.entries()) {
+    try { await createSubscriptionPrice(a, p.id, x); }
+    catch (e) { failed++; warn(`${x.territory}: ${e.message}`); }
+    if ((i + 1) % 25 === 0) info(c.dim(`${i + 1}/${todo.length} territories written`));
+  }
+  const after = (await readSubscriptionPrices(a, p.id))[base]?.now;
+  if (!after || normalizePrice(after.customerPrice) !== target) throw new Error(`write did not stick in ${base} — now reads ${money(after?.customerPrice)}`);
+  if (failed) { process.exitCode = 1; err(`${failed} of ${todo.length} territories failed — rerun to retry; territories already at ${money(target)} are skipped`); return; }
+  ok(`${p.productId} is ${money(target)} in ${base}, equalized in ${todo.length} territories`);
 }
 
 // `rocket promo <app> [--locale <l>|big8|all] [--apply]`
@@ -2235,6 +2332,7 @@ function usage() {
   ${c.rust('compliance')} [app|--all]     export-compliance + distribution audit: plist answer, ASC declarations, newest build flag, France/China/EU vs. monetisation (--attach: attach an APPROVED declaration)
   ${c.rust('territories')} [app|--all]    availability vs. the \`## availability\` policy (exclude: eu, france, china …); read-only until --apply (--exclude/--include/--reset/--new-territories yes|no)
   ${c.rust('price')} <app> [free|4.99]    base-territory price; read-only until --apply (bare --apply uses the \`## price\` policy)
+  ${c.rust('iap-price')} <app> [product] [4.99]  in-app purchase / subscription price; bare lists them; read-only until --apply (--raise-existing, --territory)
   ${c.rust('promo')} <app> [--locale all]   push \`## promotional_text\` to the LIVE version (the one field Apple lets you change without a build); --apply writes
   ${c.rust('draft')} <app> <version>     ensure an editable draft version
   ${c.rust('packs')} <app>               Apple-hosted asset packs and what the next submit attaches (read-only)
@@ -2331,6 +2429,7 @@ try {
       exclude: valOf('--exclude'), include: valOf('--include'), newTerritories: valOf('--new-territories'),
     }); break;
     case 'price': await cmdPrice(pos[0], { all: flags.has('--all') || !pos[0], apply: flags.has('--apply'), price: pos[1] }); break;
+    case 'iap-price': await cmdIapPrice(pos[0], pos[1], pos[2], { apply: flags.has('--apply'), raiseExisting: flags.has('--raise-existing'), territory: valOf('--territory')?.toUpperCase() }); break;
     case 'promo': await cmdPromo(pos[0], { locale: valOf('--locale'), apply: flags.has('--apply') }); break;
     case 'draft': await cmdDraft(pos[0], pos[1]); break;
     case 'withdraw': await cmdWithdraw(pos[0], pos[1], { platform: valOf('--platform') }); break;
