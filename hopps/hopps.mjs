@@ -311,6 +311,7 @@ switch (cmd) {
     open();
     const { serve } = await import('./lib/server.mjs');
     const { start } = await import('./lib/scheduler.mjs');
+    (await import('./lib/watchdog.mjs')).startWatchdog();
     await serve();
     if (!flags['no-scheduler']) start();
     break;
