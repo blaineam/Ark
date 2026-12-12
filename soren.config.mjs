@@ -8,6 +8,7 @@ export default {
     knox: { type: 'cmd', cmd: 'npm', args: ['test'], cwd: 'knox', description: 'Knox security profiles and AI plumbing', tags: ['regression'] },
     levi: { type: 'cmd', cmd: 'npm', args: ['test'], cwd: 'levi', description: 'Levi localization lint, store, security', tags: ['regression'] },
     rocket: { type: 'cmd', cmd: 'node', args: ['test-ai.mjs'], cwd: 'rocket', description: 'Rocket AI plumbing', tags: ['regression'] },
+    millersuite: { type: 'cmd', cmd: 'swift', args: ['test'], cwd: 'MillerSuite', lease: 'build', description: 'MillerSuite: entitlement, JWS verification, merge/share logic', tags: ['regression'] },
   },
   release: { requireGreen: ['hank', 'soren'] },
 };
