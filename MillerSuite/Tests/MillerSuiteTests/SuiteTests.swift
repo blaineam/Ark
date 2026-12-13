@@ -246,4 +246,15 @@ import Foundation
     @Test func supportNoteIsPresent() {
         #expect(SuiteCopy.supportNote.contains("completely optional") && SuiteCopy.supportNote.contains("24 apps"))
     }
+
+    @Test func grandfatherByOriginalPurchase() {
+        let cut = SuiteGrandfather.Cutoff(firstFreeBuild: 40, firstFreeMacVersion: "2.10")
+        func g(_ v: String?, _ env: SuiteGrandfather.Environment = .production, mac: Bool = false) -> Bool {
+            SuiteGrandfather.isGrandfathered(originalAppVersion: v, environment: env, onMac: mac, cutoff: cut)
+        }
+        #expect(g("39")); #expect(!g("40")); #expect(!g("41")); #expect(!g(nil)); #expect(!g("abc"))
+        #expect(!g("1", .sandbox)); #expect(!g("1", .xcode))
+        #expect(g("2.9", mac: true)); #expect(!g("2.10", mac: true)); #expect(!g("2.11", mac: true))
+        #expect(!SuiteGrandfather.isGrandfathered(originalAppVersion: "1", environment: .production, onMac: false, cutoff: .init()))
+    }
 }
