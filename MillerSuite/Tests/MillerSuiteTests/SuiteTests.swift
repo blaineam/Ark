@@ -257,4 +257,24 @@ import Foundation
         #expect(g("2.9", mac: true)); #expect(!g("2.10", mac: true)); #expect(!g("2.11", mac: true))
         #expect(!SuiteGrandfather.isGrandfathered(originalAppVersion: "1", environment: .production, onMac: false, cutoff: .init()))
     }
+
+    @Test func themesRefuseYellowGoldAmber() {
+        #expect(SuiteTheme.neutralDark.forbiddenColors.isEmpty)
+        #expect(SuiteTheme.neutralLight.forbiddenColors.isEmpty)
+        for bad in ["#FFD60A", "#FFC107", "#E5B800", "#FFBF00", "#F5A623", "#D4AF37"] {
+            var t = SuiteTheme.neutralDark; t.accent = [bad]
+            #expect(t.forbiddenColors == [bad], "\(bad)")
+        }
+        for ok in ["#4F7CFF", "#FF3B30", "#34C759", "#7A5CFF", "#222222", "#F4F6FF"] {
+            var t = SuiteTheme.neutralDark; t.accent = [ok]
+            #expect(t.forbiddenColors.isEmpty, "\(ok)")
+        }
+    }
+
+    @Test func savingsComeFromRealPrices() {
+        #expect(suiteSavingsPercent(monthly: Decimal(string: "5.99")!, yearly: Decimal(string: "49.99")!) == 30)
+        #expect(suiteSavingsPercent(monthly: Decimal(string: "9.99")!, yearly: Decimal(string: "79.99")!) == 33)
+        #expect(suiteSavingsPercent(monthly: 5, yearly: 60) == nil)
+        #expect(suiteSavingsPercent(monthly: 0, yearly: 10) == nil)
+    }
 }
