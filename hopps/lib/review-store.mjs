@@ -61,7 +61,9 @@ export function upsertReview(r) {
 function findEarlier(r) {
   if (!r.author || GENERIC.test(r.author.trim())) return null;
   const rows = all(`SELECT id, created FROM reviews WHERE store = ? AND app = ? AND author = ? AND id != ?`, r.store, r.app, r.author, r.id);
-  return rows.filter((o) => !r.created || !o.created || o.created < r.created)
+  // Equal timestamps (Apple re-issues an edited review under a new id with the same date) tie-break on id,
+  // so exactly one of the pair is "earlier" and the other folds into it.
+  return rows.filter((o) => !r.created || !o.created || o.created < r.created || (o.created === r.created && o.id < r.id))
     .sort((x, y) => (y.created || '').localeCompare(x.created || ''))[0] || null;
 }
 

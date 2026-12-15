@@ -87,3 +87,11 @@ test('mergeEditedDuplicates folds rows the old behaviour already split', () => {
   assert.equal(JSON.parse(rows[0].history).length, 1);
   assert.equal(S.mergeEditedDuplicates(), 0);
 });
+
+test('two copies with the identical timestamp fold into one (the lower id wins)', async () => {
+  const base = { store: 'appstore', app: 'DupApp', rating: 4, title: 'Same', body: 'Same body text that is long enough', author: 'Twin', territory: 'CAN', created: '2026-11-14T20:07:03-08:00' };
+  db.exec("DELETE FROM reviews WHERE app = 'DupApp'");
+  S.upsertReview({ ...base, id: 'asc:b' }); S.upsertReview({ ...base, id: 'asc:a' });
+  S.mergeEditedDuplicates();
+  assert.equal(db.get("SELECT count(*) n FROM reviews WHERE app = 'DupApp'").n, 1);
+});
