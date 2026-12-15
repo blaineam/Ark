@@ -105,7 +105,7 @@ route('GET', '/api/overview', async ({ q }) => {
       awaiting: get(`SELECT count(*) n FROM jobs WHERE status IN ('awaiting_start','awaiting_approval')`).n,
       inReview: get(`SELECT count(*) n FROM review_cycles WHERE outcome = 'pending'`).n,
       rejected: get(`SELECT count(*) n FROM review_cycles r WHERE outcome = 'rejected' AND coalesce(action,'') NOT LIKE 'resubmitted%' AND submitted_at >= ?
-        AND NOT EXISTS (SELECT 1 FROM review_cycles x WHERE x.app = r.app AND x.platform = r.platform AND x.store = r.store AND x.submitted_at > r.submitted_at AND x.outcome = 'approved')`, daysAgo(30)).n,
+        AND NOT EXISTS (SELECT 1 FROM review_cycles x WHERE x.app = r.app AND x.platform = r.platform AND x.store = r.store AND julianday(x.submitted_at) > julianday(r.submitted_at) AND x.outcome IN ('approved', 'pending'))`, daysAgo(30)).n,
       running: get(`SELECT count(*) n FROM jobs WHERE status IN ('queued','running') AND kind NOT IN ('triage','crash-triage')`).n,
       newCrashes: get(`SELECT count(*) n FROM crashes WHERE status IN ('new','regressed') AND last_seen >= ?`, daysAgo(30)).n,
       regressedCrashes: get(`SELECT count(*) n FROM crashes WHERE status = 'regressed'`).n,

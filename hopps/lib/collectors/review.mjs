@@ -11,7 +11,7 @@
 // (lib/review.mjs).
 import { all, exec, get, now, kvGet, kvSet } from '../db.mjs';
 import { api as ascApi } from './asc.mjs';
-import { onRejection, alertCycle, isLiveState } from '../review.mjs';
+import { onRejection, alertCycle, isLiveState, closeAnsweredRejections } from '../review.mjs';
 
 export const meta = { name: 'review', label: 'App Review', everyMinutes: 15 };
 // (Exact transition times + outcomes also arrive from App Store Connect's emails — see the mail collector.)
@@ -264,6 +264,7 @@ export async function collect({ cfg, apps, log, asc }) {
   const m = asc ? 0 : await msCycles(cfg, apps, log).catch((e) => { log(`MS: ${e.message}`); return 0; });
   const p = asc ? 0 : await playCycles(apps, log).catch((e) => { log(`Play: ${e.message}`); return 0; });
   supersede();
+  closeAnsweredRejections();
   const open = get(`SELECT count(*) n FROM review_cycles WHERE outcome = 'pending'`).n;
   return `${a + m + p} changes · ${open} in review`;
 }

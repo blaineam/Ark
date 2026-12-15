@@ -249,8 +249,9 @@ export function reviewOverview() {
   return {
     inFlight,
     stats: Object.values(groups).map((g) => ({ store: g.store, platform: g.platform, medianWaitH: median(g.wait), medianReviewH: median(g.review), medianTotalH: median(g.total), samples: g.total.length, approved: g.approved, rejected: g.rejected })),
-    // Open rejections only: not superseded by a later approved submission for the same app + platform.
-    rejections: rows.filter((r) => r.outcome === 'rejected' && !rows.some((x) => x.app === r.app && x.platform === r.platform && x.store === r.store && x.submitted_at > r.submitted_at && x.outcome === 'approved')).slice(0, 30),
+    // Open rejections only: not followed by a later submission for the same app + platform that is
+    // resubmitted and waiting, in review, or already approved.
+    rejections: rows.filter((r) => r.outcome === 'rejected' && !rows.some((x) => x.app === r.app && x.platform === r.platform && x.store === r.store && Date.parse(x.submitted_at) > Date.parse(r.submitted_at) && ['approved', 'pending'].includes(x.outcome))).slice(0, 30),
     history: rows.slice(0, 80).map((r) => ({ ...r, totalHours: r.resolved_at && r.first_seen < r.resolved_at ? hours(r.submitted_at, r.resolved_at) : null })),
   };
 }
@@ -321,4 +322,13 @@ export async function applyAppleEmail(msg, apps) {
     return 'build issue';
   }
   return null;
+}
+
+// A rejection stops needing attention once a later submission of the same app + platform is waiting,
+// in review or approved: the resubmission is already out. Close its insight (the dashboard prompt) then.
+export function closeAnsweredRejections() {
+  return exec(`UPDATE insights SET status = 'done', updated = ? WHERE status = 'open' AND key LIKE 'rejection:%'
+    AND EXISTS (SELECT 1 FROM review_cycles r WHERE 'rejection:' || r.id = insights.key AND EXISTS (
+      SELECT 1 FROM review_cycles x WHERE x.app = r.app AND x.platform IS r.platform AND x.store = r.store AND x.id != r.id
+        AND julianday(x.submitted_at) > julianday(r.submitted_at) AND x.outcome IN ('pending', 'approved') AND coalesce(x.state, '') != 'SUPERSEDED'))`, now()).changes;
 }
