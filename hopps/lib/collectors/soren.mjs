@@ -3,12 +3,13 @@
 //   runs/<project>/<iso>.json     history (newest 200)
 // This turns them into one snapshot ('soren', '_qa', 'status') that the dashboard reads and the
 // mesh replicates. Only the node that runs Soren (the Mac) has these files; elsewhere it skips.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { putSnapshot, get } from '../db.mjs';
+import { sorenConfigDir, isGuestSuite } from '../qa.mjs';
 
 
 // "Best single suite per target" understates an app whose suites cover different code (iOS unit + macOS unit + UI
@@ -80,6 +81,24 @@ const platformsOf = (name) => {
 };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
+// The suites an app's soren.config.mjs defines, so a suite that has NEVER run (an e2e or VM suite that only runs in a
+// Hank guest, a suite nobody ran yet) shows as "not run" instead of being invisible. Cached by file mtime: re-importing
+// every two minutes would grow the module cache without end.
+const confCache = new Map();
+export async function configuredSuites(a) {
+  const dir = a && sorenConfigDir(a);
+  if (!dir) return null;
+  const file = join(dir, 'soren.config.mjs');
+  const m = (await stat(file).catch(() => null))?.mtimeMs;
+  if (!m) return null;
+  const hit = confCache.get(file);
+  if (hit?.m === m) return hit.suites;
+  const conf = (await import(`${file}?m=${m}`).catch(() => null))?.default;
+  const suites = conf?.suites ? Object.entries(conf.suites).map(([name, s]) => ({ name, type: s?.type || null, description: s?.description || null, guest: isGuestSuite(name, s) })) : null;
+  confCache.set(file, { m, suites });
+  return suites;
+}
+
 export async function collect({ cfg, apps }) {
   const appOf = (project) => apps.find((a) => a.name.toLowerCase() === String(project).toLowerCase())?.name || project;
   const projects = {};
@@ -138,6 +157,14 @@ export async function collect({ cfg, apps }) {
     e.runs = files.length;
     e.tests = e.suites.reduce((t, x) => t + testCount(x.summary), 0);
     e.platforms = [...new Set(e.suites.flatMap((x) => platformsOf(x.name)))];
+    // Configured suites that have no result at all: shown as "not run", never counted as passing or failing.
+    const defined = await configuredSuites(apps.find((x) => x.name === e.app)).catch(() => null);
+    e.notRun = [];
+    for (const d of defined || []) if (!bySuite[d.name]) {
+      e.notRun.push(d.name);
+      e.suites.push({ name: d.name, type: d.type, description: d.description, ok: false, skipped: true, state: 'notrun', guest: d.guest,
+        summary: d.guest ? 'Never run. Fleet, e2e, VM and device suites run in a Hank guest or by hand (soren run), never from Hopps.' : 'Never run.' });
+    }
     // One block per day: how the day ended (an agent's fail → fix → pass burst is a green day).
     const days = {};
     for (const h of e.history) days[h.endedAt.slice(0, 10)] = h;

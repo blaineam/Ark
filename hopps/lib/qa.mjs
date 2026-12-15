@@ -147,6 +147,8 @@ export async function schedule(cfg) {
 }
 
 // Suites that run on this Mac alone: no fleet/e2e/device/VM/screenshot ones.
+// A fleet/e2e/VM/device suite: it needs a Hank guest or hardware, so Hopps never starts it itself.
+export const isGuestSuite = (name, s) => SKIP_NAME.test(name) || (s?.tags || []).some((t) => SKIP_TAG.test(t));
 export const localSuites = (conf) => Object.entries(conf?.suites || {}).filter(([n, s]) => !SKIP_NAME.test(n) && !(s.tags || []).some((t) => SKIP_TAG.test(t))).map(([n]) => n);
 
 // The job: every suite that runs on this Mac alone (no fleet/device/VM/screenshot suites).

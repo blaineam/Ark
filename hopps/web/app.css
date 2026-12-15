@@ -418,3 +418,6 @@ pre.stack .app.top { box-shadow: inset 3px 0 0 var(--s1); }
 .rhist { margin: 6px 0; font-size: 13px; }
 .rhist summary { cursor: pointer; color: var(--muted, #888); }
 .rhist-item { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--line, #8884); opacity: .85; }
+
+.qa-badge.old { background: rgba(250,178,25,.16); color: var(--serious); }
+.qa-suites li.notrun { opacity: .7; border: 1px dashed var(--axis); background: transparent; } .qa-suites li.notrun::after { content: 'not run'; font-size: 10px; color: var(--muted); margin-left: 4px; }
