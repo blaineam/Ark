@@ -176,3 +176,9 @@ t2('macVmEnabled reads the env switch', () => {
   assert2.equal(macVmEnabled({ SOREN_VM_MACOS: '0' }, '/nonexistent'), false);
   assert2.equal(macVmEnabled({}, '/nonexistent'), false);
 });
+
+test('parseSimDestination resolves id= destinations through the host device list', () => {
+  const lookup = (u) => (u === '5EC4996F-B4D7-4D1B-8909-665CB6F0F4F3' ? { name: 'iPad Pro 13-inch (M5)', type: 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB' } : null);
+  assert.deepEqual(parseSimDestination('platform=iOS Simulator,id=5EC4996F-B4D7-4D1B-8909-665CB6F0F4F3', lookup), { platform: 'iOS', name: 'iPad Pro 13-inch (M5)', type: 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB' });
+  assert.equal(parseSimDestination('platform=iOS Simulator,id=00000000-0000-0000-0000-000000000000', lookup), null);
+});

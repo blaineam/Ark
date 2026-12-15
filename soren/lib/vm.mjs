@@ -39,10 +39,26 @@ export function macVmEnabled(env = process.env, home = homedir()) {
   if (env.SOREN_VM_MACOS === '0') return false;
   return env.SOREN_VM_MACOS === '1' || userVmDefaults(home).macos === true;
 }
+function hostSimById(udid) {
+  try {
+    const out = spawnSync('xcrun', ['simctl', 'list', 'devices', '--json'], { encoding: 'utf8', timeout: 20000 });
+    const devs = Object.values(JSON.parse(out.stdout).devices).flat();
+    const d = devs.find((x) => x.udid.toUpperCase() === udid.toUpperCase());
+    return d ? { name: d.name, type: d.deviceTypeIdentifier } : null;
+  } catch { return null; }
+}
 /// 'platform=iOS Simulator,name=Demo UI iPad Pro 13-inch (M5),OS=27.0' → { platform:'iOS', name, type:'iPad Pro 13-inch (M5)' }.
 /// A per-app device is "<App> UI <device type>"; the guest creates it from the type. OS pins are dropped (the guest has one runtime).
 /// Only iPhone and iPad simulators; watch/tv/vision are paired or special and stay local. Anything else → null.
-export function parseSimDestination(destination) {
+export function parseSimDestination(destination, lookup = hostSimById) {
+  const byId = /^platform=iOS Simulator,id=([0-9A-Fa-f-]{36})/.exec(String(destination || ''));
+  if (byId) {
+    // A UDID only means something on this Mac: read the device's name and type from the (read-only) device list, then
+    // the guest creates its own device of that name and type.
+    const d = lookup(byId[1]);
+    if (!d || !/^(iPhone|iPad)/.test(d.name)) return d && /^.* UI (iPhone|iPad)/.test(d.name) ? { platform: 'iOS', name: d.name, type: d.type } : null;
+    return { platform: 'iOS', name: d.name, type: d.type };
+  }
   const m = /^platform=iOS Simulator,name=([^,]+)/.exec(String(destination || ''));
   if (!m) return null;
   const name = m[1].trim();
