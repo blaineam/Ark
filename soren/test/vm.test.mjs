@@ -148,3 +148,24 @@ test('auto-start: default name matches "macOS" and "Soren" but not other VMs', a
   assert.equal(vm.resolveVmConfig({ utmName: 'qa' }, {}, '/h').utmName, 'qa');
   assert.equal(vm.resolveVmConfig(true, { SOREN_VM_UTM: 'x' }, '/h').utmName, 'x');
 });
+
+import { parseSimDestination, guestTestCommand, simVmEnabled, guestSimPrep } from '../lib/vm.mjs';
+import { test as t2 } from 'node:test';
+import assert2 from 'node:assert/strict';
+t2('simulator destinations: per-app names map to a device type, OS pins are dropped, non-iPhone/iPad stay local', () => {
+  assert2.deepEqual(parseSimDestination('platform=iOS Simulator,name=Demo UI iPad Pro 13-inch (M5),OS=27.0'), { platform: 'iOS', name: 'Demo UI iPad Pro 13-inch (M5)', type: 'iPad Pro 13-inch (M5)' });
+  assert2.equal(parseSimDestination('platform=iOS Simulator,name=iPhone 17 Pro').type, 'iPhone 17 Pro');
+  assert2.equal(parseSimDestination('platform=watchOS Simulator,name=Apple Watch Series 11'), null);
+  assert2.equal(parseSimDestination('platform=macOS'), null);
+});
+t2('guest test command: macOS unchanged, simulator creates+boots the device first and runs against it by name', () => {
+  const mac = guestTestCommand({ runDir: '/r', xctestrun: '/x.xctestrun' });
+  assert2.match(mac, /platform=macOS/); assert2.doesNotMatch(mac, /simctl/);
+  const sim = guestTestCommand({ runDir: '/r', xctestrun: '/x.xctestrun', destination: 'platform=iOS Simulator,name=Blip UI iPhone 17 Pro,OS=27.0' });
+  assert2.match(sim, /simctl create/); assert2.match(sim, /exec xcodebuild/); assert2.match(sim, /platform=iOS Simulator,name=Blip UI iPhone 17 Pro'/); assert2.doesNotMatch(sim, /OS=/);
+});
+t2('simVmEnabled reads the env switch', () => {
+  assert2.equal(simVmEnabled({ SOREN_VM_SIM: '1' }, '/nonexistent'), true);
+  assert2.equal(simVmEnabled({ SOREN_VM_SIM: '0' }, '/nonexistent'), false);
+  assert2.equal(simVmEnabled({}, '/nonexistent'), false);
+});

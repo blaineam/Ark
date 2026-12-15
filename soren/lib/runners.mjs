@@ -563,6 +563,9 @@ async function runXcodebuild(suite, ctx) {
   // Clear iCloud conflict copies under the project dir before building.
   if (projPath) sweepConflictCopies(dirname(projPath), ctx.quiet ? null : ctx.log);
   const destination = suite.destination || (isMac ? 'platform=macOS' : 'platform=iOS Simulator,name=iPhone 17 Pro');
+  // An iPhone/iPad simulator suite runs in the QA guest (Hank's Tart VM), not on this Mac, when ~/.soren/vm.json says
+  // `"simulators": true` (or SOREN_VM_SIM=1). A suite's own `vm: false` keeps it local. Host work is compile-only.
+  const simVm = !isMac && suite.vm !== false && qaVm.simVmEnabled() && !!qaVm.parseSimDestination(destination);
 
   // For a simulator run, best-effort pre-boot the named device so the test host
   // launches without a cold-boot timeout. macOS destinations need no boot.
@@ -572,7 +575,7 @@ async function runXcodebuild(suite, ctx) {
   // by id= for a simulator only this suite uses): the shared default devices get driven by several
   // agents' UI suites at once, and one suite's rotation or app launches then fail another's UI tests.
   let bootedHere = null;
-  if (!isMac) {
+  if (!isMac && !simVm) {
     const name = /(?:name|id)=([^,]+)/.exec(destination)?.[1];   // simctl boot takes a name OR a UDID
     if (name) {
       ctx.log?.(`booting simulator: ${name}`);
@@ -641,13 +644,13 @@ async function runXcodebuild(suite, ctx) {
   if (suite.extraArgs) args.push(...suite.extraArgs);
   ctx.log?.(`derivedDataPath: ${args[args.indexOf('-derivedDataPath') + 1]}`);
   // `vm: true | {…}` (macOS xcodebuild-test only): build on this Mac, run the tests in the UTM QA guest (lib/vm.mjs).
-  const useVm = !!suite.vm && isMac && action === 'test';
+  const useVm = ((!!suite.vm && isMac) || simVm) && action === 'test';
   let vmUnreachable = false;
   let { code, out } = useVm ? { code: 0, out: '' } : await capture('xcodebuild', args, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
   if (useVm) {
     const dd = derivedDataPath(suite, ctx);
     const vmCfg = qaVm.resolveVmConfig(suite.vm, process.env);
-    const buildArgs = qaVm.hostBuildArgs({ projFlag, projPath, scheme: suite.scheme, destination, signArgs, dd, coverage: wantCoverage, extraArgs: suite.extraArgs });
+    const buildArgs = qaVm.hostBuildArgs({ projFlag, projPath, scheme: suite.scheme, destination: simVm ? `generic/platform=${qaVm.parseSimDestination(destination).platform} Simulator` : destination, signArgs, dd, coverage: wantCoverage, extraArgs: suite.extraArgs });
     ctx.log?.('VM mode: building for testing on this Mac, tests run in the QA VM');
     const tBuild = Date.now();
     const built = await capture('xcodebuild', buildArgs, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
@@ -657,7 +660,7 @@ async function runXcodebuild(suite, ctx) {
       code = built.code || 1; out = built.out + (xctestrun ? '' : '\nno .xctestrun produced by build-for-testing\n');
     } else {
       const g = await qaVm.runInGuest({ cfg: vmCfg, dd, xctestrun, selection: qaVm.guestSelectionArgs(suite.extraArgs),
-        diagMode: suite.collectTestDiagnostics || 'never', coverage: wantCoverage, resultBundle, label: `${ctx.project}/${suite.name}`, ctx });
+        diagMode: suite.collectTestDiagnostics || 'never', destination: simVm ? destination : undefined, coverage: wantCoverage, resultBundle, label: `${ctx.project}/${suite.name}`, ctx });
       code = g.code; vmUnreachable = !!g.unreachable;
       // test-without-building ends with `** TEST EXECUTE SUCCEEDED **` (not `** TEST SUCCEEDED **`); normalise so the
       // result logic below reads one marker.
@@ -673,7 +676,7 @@ async function runXcodebuild(suite, ctx) {
   // exit, operation never finished bootstrapping … crashed with signal term while preparing to run
   // tests" — seen on a freshly created simulator's first boot).
   const runnerRefused = /failed preflight checks|Failed to install or launch the test runner|operation never finished bootstrapping/.test(out);
-  if (!isMac && action === 'test' && code !== 0 && runnerRefused) {
+  if (!isMac && !useVm && action === 'test' && code !== 0 && runnerRefused) {
     const dev = /(?:name|id)=([^,]+)/.exec(destination)?.[1];
     if (dev) {
       ctx.log?.(`test runner refused to launch on ${dev} — rebooting the simulator and retrying once`);

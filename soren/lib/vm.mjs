@@ -29,6 +29,26 @@ function userVmDefaults(home) {
   try { const v = JSON.parse(readFileSync(join(home, '.soren', 'vm.json'), 'utf8')); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 
+/// Do iPhone/iPad simulator suites run in the guest? `"simulators": true` in ~/.soren/vm.json, or SOREN_VM_SIM=1 (=0 forces off).
+export function simVmEnabled(env = process.env, home = homedir()) {
+  if (env.SOREN_VM_SIM === '0') return false;
+  return env.SOREN_VM_SIM === '1' || userVmDefaults(home).simulators === true;
+}
+/// 'platform=iOS Simulator,name=Demo UI iPad Pro 13-inch (M5),OS=27.0' → { platform:'iOS', name, type:'iPad Pro 13-inch (M5)' }.
+/// A per-app device is "<App> UI <device type>"; the guest creates it from the type. OS pins are dropped (the guest has one runtime).
+/// Only iPhone and iPad simulators; watch/tv/vision are paired or special and stay local. Anything else → null.
+export function parseSimDestination(destination) {
+  const m = /^platform=iOS Simulator,name=([^,]+)/.exec(String(destination || ''));
+  if (!m) return null;
+  const name = m[1].trim();
+  const type = name.replace(/^.* UI (?=(iPhone|iPad))/, '');
+  return /^(iPhone|iPad)/.test(type) ? { platform: 'iOS', name, type } : null;
+}
+// What the guest runs before the tests for a simulator destination: create the device when it isn't there, boot it, wait.
+export function guestSimPrep({ name, type }) {
+  return `N=${shq(name)}; T=${shq(type)}; xcrun simctl list devices | grep -qF "    $N (" || xcrun simctl create "$N" "$T" >/dev/null || exit 70; xcrun simctl boot "$N" 2>/dev/null; xcrun simctl bootstatus "$N" -b >/dev/null || exit 71`;
+}
+
 // suite.vm: true | { host, user, key, connectTimeoutS, timeoutMs, lockTimeoutMs, keepRuns, hostnameHint, bridge }.
 // An explicit suite value wins over env, env wins over the default.
 export function resolveVmConfig(vm, env = process.env, home = homedir()) {
@@ -312,12 +332,13 @@ export function guestSelectionArgs(extraArgs = []) {
   }
   return out;
 }
-export function guestTestCommand({ runDir, xctestrun, selection = [], diagMode = 'never', coverage = true }) {
-  const args = ['test-without-building', '-xctestrun', xctestrun, '-destination', 'platform=macOS',
+export function guestTestCommand({ runDir, xctestrun, selection = [], diagMode = 'never', coverage = true, destination }) {
+  const sim = parseSimDestination(destination);
+  const args = ['test-without-building', '-xctestrun', xctestrun, '-destination', sim ? `platform=iOS Simulator,name=${sim.name}` : 'platform=macOS',
     '-resultBundlePath', `${runDir}/result.xcresult`, '-parallel-testing-enabled', 'NO',
     '-collect-test-diagnostics', diagMode, ...(coverage ? ['-enableCodeCoverage', 'YES'] : []), ...selection];
   // `exec` so xcodebuild is the process whose argv carries the run dir (the kill-by-marker below finds it).
-  return `export DEVELOPER_DIR=${shq(GUEST_DEVELOPER_DIR)}; mkdir -p ${shq(runDir)} && cd ${shq(runDir)} && exec xcodebuild ${args.map(shq).join(' ')}`;
+  return `export DEVELOPER_DIR=${shq(GUEST_DEVELOPER_DIR)}; mkdir -p ${shq(runDir)} && cd ${shq(runDir)} && ${sim ? guestSimPrep(sim) + ' && ' : ''}exec xcodebuild ${args.map(shq).join(' ')}`;
 }
 // The dialog watcher runs in the guest's desktop session while tests run, because a permission prompt over the app
 // swallows UI-test clicks. It presses the affirmative button on prompts from the permission agents below ("Don't Allow"
@@ -366,7 +387,7 @@ function run(cmd, args, { timeoutMs, ctx, onChild } = {}) {
 // Sync products, run the guest test, pull the result bundle back to `resultBundle`.
 // Resolves { code, out, unreachable? }. Host side effects are confined to the lock, rsync and ssh;
 // nothing here launches an app on THIS Mac.
-export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, coverage, resultBundle, label, ctx }) {
+export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, destination, coverage, resultBundle, label, ctx }) {
   const found = await ensureHostStartingVm(cfg, { log: ctx.log });
   if (found.error) return { code: EXIT_VM_UNREACHABLE, out: found.error + '\n', unreachable: true };
   const c = found.cfg;
@@ -424,7 +445,7 @@ export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, cove
       if (r.status !== 0) ctx.log?.(`could not start the guest dialog watcher (continuing): ${(r.stderr || '').trim().slice(0, 120)}`);
     }
     ctx.log?.('running test-without-building in the guest');
-    const t = await run('ssh', [...sshT, guestTestCommand({ runDir, xctestrun, selection, diagMode, coverage })], { timeoutMs: c.timeoutMs, ctx, onChild: (ch) => { child = ch; } });
+    const t = await run('ssh', [...sshT, guestTestCommand({ runDir, xctestrun, selection, diagMode, coverage, destination })], { timeoutMs: c.timeoutMs, ctx, onChild: (ch) => { child = ch; } });
     const stopped = spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), stopWatcherCommand], { timeout: 15000 });
     if (c.dismissDialogs && stopped.status !== 0) ctx.log?.('warning: could not confirm the guest dialog watcher stopped');
     let out = t.out, code = t.code;
