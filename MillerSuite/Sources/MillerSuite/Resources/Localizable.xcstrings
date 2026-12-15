@@ -1,0 +1,242 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "suite.renewal.trialYear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld-day free trial, then %@ per year. Renews automatically until you cancel in your Apple Account settings."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Tage kostenlos testen, danach %@ pro Jahr. Verlängert sich automatisch, bis Sie in den Einstellungen Ihres Apple-Kontos kündigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba gratuita de %lld días y después %@ al año. Se renueva automáticamente hasta que canceles en los ajustes de tu cuenta de Apple."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai gratuit de %lld jours, puis %@ par an. Renouvellement automatique jusqu'à ce que vous résiliiez dans les réglages de votre compte Apple."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prova gratuita di %lld giorni, poi %@ all'anno. Si rinnova automaticamente finché non annulli nelle impostazioni del tuo account Apple."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld日間無料トライアル、その後は年額%@。Apple Accountの設定で解約するまで自動的に更新されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld일 무료 체험 후 연 %@. Apple 계정 설정에서 해지할 때까지 자동으로 갱신됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teste grátis de %lld dias, depois %@ por ano. Renova automaticamente até você cancelar nos ajustes da sua conta Apple."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天免费试用,之后每年 %@。在 Apple 账户设置中取消之前会自动续订。"
+          }
+        }
+      }
+    },
+    "suite.renewal.trialMonth": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld-day free trial, then %@ per month. Renews automatically until you cancel in your Apple Account settings."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Tage kostenlos testen, danach %@ pro Monat. Verlängert sich automatisch, bis Sie in den Einstellungen Ihres Apple-Kontos kündigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba gratuita de %lld días y después %@ al mes. Se renueva automáticamente hasta que canceles en los ajustes de tu cuenta de Apple."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai gratuit de %lld jours, puis %@ par mois. Renouvellement automatique jusqu'à ce que vous résiliiez dans les réglages de votre compte Apple."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prova gratuita di %lld giorni, poi %@ al mese. Si rinnova automaticamente finché non annulli nelle impostazioni del tuo account Apple."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld日間無料トライアル、その後は月額%@。Apple Accountの設定で解約するまで自動的に更新されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld일 무료 체험 후 월 %@. Apple 계정 설정에서 해지할 때까지 자동으로 갱신됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teste grátis de %lld dias, depois %@ por mês. Renova automaticamente até você cancelar nos ajustes da sua conta Apple."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天免费试用,之后每月 %@。在 Apple 账户设置中取消之前会自动续订。"
+          }
+        }
+      }
+    },
+    "suite.renewal.year": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ per year. Renews automatically until you cancel in your Apple Account settings."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pro Jahr. Verlängert sich automatisch, bis Sie in den Einstellungen Ihres Apple-Kontos kündigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ al año. Se renueva automáticamente hasta que canceles en los ajustes de tu cuenta de Apple."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ par an. Renouvellement automatique jusqu'à ce que vous résiliiez dans les réglages de votre compte Apple."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ all'anno. Si rinnova automaticamente finché non annulli nelle impostazioni del tuo account Apple."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "年額%@。Apple Accountの設定で解約するまで自動的に更新されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연 %@. Apple 계정 설정에서 해지할 때까지 자동으로 갱신됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ por ano. Renova automaticamente até você cancelar nos ajustes da sua conta Apple."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每年 %@。在 Apple 账户设置中取消之前会自动续订。"
+          }
+        }
+      }
+    },
+    "suite.renewal.month": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ per month. Renews automatically until you cancel in your Apple Account settings."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pro Monat. Verlängert sich automatisch, bis Sie in den Einstellungen Ihres Apple-Kontos kündigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ al mes. Se renueva automáticamente hasta que canceles en los ajustes de tu cuenta de Apple."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ par mois. Renouvellement automatique jusqu'à ce que vous résiliiez dans les réglages de votre compte Apple."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ al mese. Si rinnova automaticamente finché non annulli nelle impostazioni del tuo account Apple."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "月額%@。Apple Accountの設定で解約するまで自動的に更新されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "월 %@. Apple 계정 설정에서 해지할 때까지 자동으로 갱신됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ por mês. Renova automaticamente até você cancelar nos ajustes da sua conta Apple."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每月 %@。在 Apple 账户设置中取消之前会自动续订。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

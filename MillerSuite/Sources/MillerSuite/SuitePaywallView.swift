@@ -245,9 +245,19 @@ public struct SuitePaywallView: View {
                     .shadow(color: Color(suiteHex: theme.accent.first ?? "#000000").opacity(0.4), radius: 14, y: 6)
             }
             .buttonStyle(.plain).disabled(model.busy || model.selectedPlan == nil).opacity(model.busy ? 0.6 : 1)
+            if let line = renewalLine {
+                Text(line).font(.footnote).foregroundStyle(Color(suiteHex: theme.textSecondary)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("SuiteRenewalLine")
+            }
             Button("Restore purchases") { Task { await model.restore() } }.buttonStyle(.plain).font(body14)
                 .foregroundStyle(Color(suiteHex: theme.textSecondary)).disabled(model.busy)
         }
+    }
+
+    /// Trial length, the StoreKit price billed afterwards, automatic renewal and where to cancel (App Review 3.1.2(c)).
+    private var renewalLine: String? {
+        guard let p = model.selectedPlan, p.kind != .lifetime else { return nil }
+        return SuiteCopy.renewalLine(period: p.kind == .yearly ? .year : .month, trialDays: p.trialDays, price: p.displayPrice)
     }
 
     private var ctaTitle: String {

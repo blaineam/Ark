@@ -7,3 +7,20 @@ public enum SuiteCopy {
     public static let subscriptionOnly = "A subscription. Cancel any time in your Apple Account settings; a one-time unlock inside each app remains available."
     public static let accessibilityID = "SuiteSupportNote"
 }
+
+public extension SuiteCopy {
+    enum RenewalPeriod: Sendable { case month, year }
+
+    /// The sentence Apple's 3.1.2(c) wants near the subscribe button: the trial (if any), the price billed afterwards,
+    /// that it renews automatically, and where to cancel. `price` is the StoreKit display price, never hard-coded.
+    static func renewalLine(period: RenewalPeriod, trialDays: Int?, price: String) -> String {
+        func text(_ key: String, _ fallback: String) -> String { NSLocalizedString("suite.renewal.\(key)", bundle: .module, value: fallback, comment: "") }
+        let tail = "Renews automatically until you cancel in your Apple Account settings."
+        switch (period, trialDays) {
+        case (.year, let d?): return String(format: text("trialYear", "%lld-day free trial, then %@ per year. \(tail)"), d, price)
+        case (.month, let d?): return String(format: text("trialMonth", "%lld-day free trial, then %@ per month. \(tail)"), d, price)
+        case (.year, nil): return String(format: text("year", "%@ per year. \(tail)"), price)
+        case (.month, nil): return String(format: text("month", "%@ per month. \(tail)"), price)
+        }
+    }
+}
