@@ -472,6 +472,9 @@ export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, dest
       if (pull.code !== 0) { ctx.log?.('could not pull the result bundle back; no coverage figure for this run'); rmSync(resultBundle, { recursive: true, force: true }); }
     }
     spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), guestPruneCommand('qa', c.keepRuns)], { timeout: 30000 });
+    // The guest disk is small (a 60 GB APFS container shared with the OS and the simulator runtime): the synced
+    // products are ~1 GB per suite and the next run re-syncs them anyway, so drop them instead of letting them pile up.
+    if (process.env.SOREN_VM_KEEP_PRODUCTS !== '1') spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), `rm -rf ${shq(pr)}`], { timeout: 60000 });
     lap('result pulled, done');
     return { code, out };
   } finally {
