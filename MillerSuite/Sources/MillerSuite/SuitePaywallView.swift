@@ -42,9 +42,14 @@ public final class SuitePaywallModel {
     private let bundleID: String
     private let family: AppFamily
     private let lifetimeProductID: String?
+    private let ownSubscriptionIDs: [String]
+    /// What the app's own plans are called in the list, e.g. "Notes": "Notes Monthly", "Notes Yearly".
+    public let ownName: String?
 
-    public init(bundleID: String, family: AppFamily, lifetimeProductID: String? = nil) {
+    public init(bundleID: String, family: AppFamily, lifetimeProductID: String? = nil,
+                ownSubscriptionIDs: [String] = [], ownName: String? = nil) {
         self.bundleID = bundleID; self.family = family; self.lifetimeProductID = lifetimeProductID
+        self.ownSubscriptionIDs = ownSubscriptionIDs; self.ownName = ownName
     }
 
     /// Tiers shown, best first; the yearly plan of the first tier is selected by default.
@@ -52,16 +57,19 @@ public final class SuitePaywallModel {
         busy = true; defer { busy = false }
         var ids = StoreKitSuiteSource.productIDs(bundleID: bundleID, family: family)
         if let l = lifetimeProductID { ids.append(l) }
+        ids.append(contentsOf: ownSubscriptionIDs)
         do {
             let products = try await Product.products(for: ids)
             plans = products.compactMap { p -> Plan? in
                 if p.id == lifetimeProductID { return Plan(id: p.id, tier: nil, kind: .lifetime, displayPrice: p.displayPrice, price: p.price, trialDays: nil, product: p) }
-                guard let pid = SuiteProductID.parse(p.id) else { return nil }
+                let own = ownSubscriptionIDs.contains(p.id)
+                guard own || SuiteProductID.parse(p.id) != nil else { return nil }
                 var days: Int?
                 if let o = p.subscription?.introductoryOffer, o.paymentMode == .freeTrial {
                     switch o.period.unit { case .day: days = o.period.value; case .week: days = o.period.value * 7; default: break }
                 }
-                return Plan(id: p.id, tier: pid.tier, kind: pid.period == .yearly ? .yearly : .monthly, displayPrice: p.displayPrice, price: p.price, trialDays: days, product: p)
+                let yearly = own ? p.subscription?.subscriptionPeriod.unit == .year : SuiteProductID.parse(p.id)?.period == .yearly
+                return Plan(id: p.id, tier: own ? nil : SuiteProductID.parse(p.id)?.tier, kind: yearly ? .yearly : .monthly, displayPrice: p.displayPrice, price: p.price, trialDays: days, product: p)
             }.sorted { (($0.tier?.rawValue ?? "~"), $0.kind.rawValue) < (($1.tier?.rawValue ?? "~"), $1.kind.rawValue) }
             if selected == nil { selected = plans.first(where: { $0.kind == .yearly })?.id ?? plans.first?.id }
             message = plans.isEmpty ? "Purchases are not available right now." : nil
@@ -218,7 +226,7 @@ public struct SuitePaywallView: View {
         switch p.kind {
         case .lifetime: "Lifetime"
         case .monthly, .yearly:
-            (p.tier.map { $0 == .suite ? "Suite" : $0 == .playerWon ? "Player Won" : "Ultimate" } ?? "") + (p.kind == .yearly ? " Yearly" : " Monthly")
+            (p.tier.map { $0 == .suite ? "Suite" : $0 == .playerWon ? "Player Won" : "Ultimate" } ?? (model.ownName ?? "")) + (p.kind == .yearly ? " Yearly" : " Monthly")
         }
     }
     private func planSubtitle(_ p: SuitePaywallModel.Plan) -> String {
