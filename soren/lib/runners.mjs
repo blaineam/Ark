@@ -636,7 +636,7 @@ async function runXcodebuild(suite, ctx) {
   // `collectTestDiagnostics: 'on-failure'` to get Xcode's default back.
   const diagArgs = action === 'test' && !(suite.extraArgs || []).includes('-collect-test-diagnostics')
     ? ['-collect-test-diagnostics', suite.collectTestDiagnostics || 'never'] : [];
-  const args = [action, projFlag, projPath, '-scheme', suite.scheme, '-destination', destination,
+  const args = [action, projFlag, projPath, '-scheme', suite.scheme, '-destination', (simVm && action === 'build') ? `generic/platform=${qaVm.parseSimDestination(destination).platform} Simulator` : destination,
     ...signArgs, '-derivedDataPath', derivedDataPath(suite, ctx), ...diagArgs,
     ...(wantCoverage ? ['-enableCodeCoverage', 'YES', '-resultBundlePath', resultBundle] : [])]
     .filter(Boolean);
