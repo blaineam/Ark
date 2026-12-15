@@ -568,7 +568,7 @@ async function runXcodebuild(suite, ctx) {
   const simVm = !isMac && suite.vm !== false && qaVm.simVmEnabled() && !!qaVm.parseSimDestination(destination);
   // With guest mode on, a simulator the guest can't host yet (watch, tv, vision) must not quietly run on this Mac instead.
   if (!isMac && !simVm && suite.vm !== false && qaVm.simVmEnabled() && / Simulator\b/.test(destination) && (suite.action || 'test') === 'test') {
-    return { name: suite.name, ok: false, ms: 0, summary: `not run: ${destination.replace(/,.*/, '')} suites can't run in the QA guest yet and QA never uses simulators on this Mac`, output: '' };
+    return { name: suite.name, ok: false, skipped: true, ms: 0, summary: `not run: ${destination.replace(/,.*/, '')} suites can't run in the QA guest yet and QA never uses simulators on this Mac`, output: '' };
   }
   // A macOS suite without its own `vm` setting runs its tests in the guest too when vm.json says `"macos": true`, so no app UI opens on this Mac.
   const macVm = isMac && suite.vm === undefined && qaVm.macVmEnabled();
