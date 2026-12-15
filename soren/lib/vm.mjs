@@ -50,8 +50,11 @@ export function parseSimDestination(destination) {
   return /^(iPhone|iPad)/.test(type) ? { platform: 'iOS', name, type } : null;
 }
 // What the guest runs before the tests for a simulator destination: create the device when it isn't there, boot it, wait.
+export const guestSimCleanup = () => 'RC=$?; xcrun simctl shutdown "$N" >/dev/null 2>&1; [ "$CREATED" = 1 ] && xcrun simctl delete "$N" >/dev/null 2>&1; exit $RC';
 export function guestSimPrep({ name, type }) {
-  return `N=${shq(name)}; T=${shq(type)}; xcrun simctl list devices | grep -qF "    $N (" || xcrun simctl create "$N" "$T" >/dev/null || exit 70; xcrun simctl boot "$N" 2>/dev/null; xcrun simctl bootstatus "$N" -b >/dev/null || exit 71`;
+  // CREATED=1 marks a device this run made, so guestSimCleanup can delete it again: the guest disk is small and one
+  // simulator per app adds up to gigabytes.
+  return `N=${shq(name)}; T=${shq(type)}; CREATED=0; xcrun simctl list devices | grep -qF "    $N (" || { xcrun simctl create "$N" "$T" >/dev/null && CREATED=1; } || exit 70; xcrun simctl boot "$N" 2>/dev/null; xcrun simctl bootstatus "$N" -b >/dev/null || exit 71`;
 }
 
 // suite.vm: true | { host, user, key, connectTimeoutS, timeoutMs, lockTimeoutMs, keepRuns, hostnameHint, bridge }.
@@ -343,7 +346,7 @@ export function guestTestCommand({ runDir, xctestrun, selection = [], diagMode =
     '-resultBundlePath', `${runDir}/result.xcresult`, '-parallel-testing-enabled', 'NO',
     '-collect-test-diagnostics', diagMode, ...(coverage ? ['-enableCodeCoverage', 'YES'] : []), ...selection];
   // `exec` so xcodebuild is the process whose argv carries the run dir (the kill-by-marker below finds it).
-  return `export DEVELOPER_DIR=${shq(GUEST_DEVELOPER_DIR)}; mkdir -p ${shq(runDir)} && cd ${shq(runDir)} && ${sim ? guestSimPrep(sim) + ' && ' : ''}exec xcodebuild ${args.map(shq).join(' ')}`;
+  return `export DEVELOPER_DIR=${shq(GUEST_DEVELOPER_DIR)}; mkdir -p ${shq(runDir)} && cd ${shq(runDir)} && ${sim ? guestSimPrep(sim) + ' && ' : 'exec '}xcodebuild ${args.map(shq).join(' ')}${sim ? '; ' + guestSimCleanup() : ''}`;
 }
 // The dialog watcher runs in the guest's desktop session while tests run, because a permission prompt over the app
 // swallows UI-test clicks. It presses the affirmative button on prompts from the permission agents below ("Don't Allow"

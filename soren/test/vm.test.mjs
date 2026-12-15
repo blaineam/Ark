@@ -162,7 +162,7 @@ t2('guest test command: macOS unchanged, simulator creates+boots the device firs
   const mac = guestTestCommand({ runDir: '/r', xctestrun: '/x.xctestrun' });
   assert2.match(mac, /platform=macOS/); assert2.doesNotMatch(mac, /simctl/);
   const sim = guestTestCommand({ runDir: '/r', xctestrun: '/x.xctestrun', destination: 'platform=iOS Simulator,name=Blip UI iPhone 17 Pro,OS=27.0' });
-  assert2.match(sim, /simctl create/); assert2.match(sim, /exec xcodebuild/); assert2.match(sim, /platform=iOS Simulator,name=Blip UI iPhone 17 Pro'/); assert2.doesNotMatch(sim, /OS=/);
+  assert2.match(sim, /simctl create/); assert2.match(sim, /xcodebuild/); assert2.match(sim, /simctl delete/); assert2.match(sim, /platform=iOS Simulator,name=Blip UI iPhone 17 Pro'/); assert2.doesNotMatch(sim, /OS=/);
 });
 t2('simVmEnabled reads the env switch', () => {
   assert2.equal(simVmEnabled({ SOREN_VM_SIM: '1' }, '/nonexistent'), true);
