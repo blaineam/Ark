@@ -34,6 +34,11 @@ export function simVmEnabled(env = process.env, home = homedir()) {
   if (env.SOREN_VM_SIM === '0') return false;
   return env.SOREN_VM_SIM === '1' || userVmDefaults(home).simulators === true;
 }
+/// Do macOS suites that don't say `vm` run in the guest? `"macos": true` in ~/.soren/vm.json, or SOREN_VM_MACOS=1 (=0 forces off).
+export function macVmEnabled(env = process.env, home = homedir()) {
+  if (env.SOREN_VM_MACOS === '0') return false;
+  return env.SOREN_VM_MACOS === '1' || userVmDefaults(home).macos === true;
+}
 /// 'platform=iOS Simulator,name=Demo UI iPad Pro 13-inch (M5),OS=27.0' → { platform:'iOS', name, type:'iPad Pro 13-inch (M5)' }.
 /// A per-app device is "<App> UI <device type>"; the guest creates it from the type. OS pins are dropped (the guest has one runtime).
 /// Only iPhone and iPad simulators; watch/tv/vision are paired or special and stay local. Anything else → null.

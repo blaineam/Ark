@@ -169,3 +169,10 @@ t2('simVmEnabled reads the env switch', () => {
   assert2.equal(simVmEnabled({ SOREN_VM_SIM: '0' }, '/nonexistent'), false);
   assert2.equal(simVmEnabled({}, '/nonexistent'), false);
 });
+
+import { macVmEnabled } from '../lib/vm.mjs';
+t2('macVmEnabled reads the env switch', () => {
+  assert2.equal(macVmEnabled({ SOREN_VM_MACOS: '1' }, '/nonexistent'), true);
+  assert2.equal(macVmEnabled({ SOREN_VM_MACOS: '0' }, '/nonexistent'), false);
+  assert2.equal(macVmEnabled({}, '/nonexistent'), false);
+});

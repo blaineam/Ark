@@ -566,6 +566,12 @@ async function runXcodebuild(suite, ctx) {
   // An iPhone/iPad simulator suite runs in the QA guest (Hank's Tart VM), not on this Mac, when ~/.soren/vm.json says
   // `"simulators": true` (or SOREN_VM_SIM=1). A suite's own `vm: false` keeps it local. Host work is compile-only.
   const simVm = !isMac && suite.vm !== false && qaVm.simVmEnabled() && !!qaVm.parseSimDestination(destination);
+  // With guest mode on, a simulator the guest can't host yet (watch, tv, vision) must not quietly run on this Mac instead.
+  if (!isMac && !simVm && suite.vm !== false && qaVm.simVmEnabled() && / Simulator\b/.test(destination) && (suite.action || 'test') === 'test') {
+    return { name: suite.name, ok: false, ms: 0, summary: `not run: ${destination.replace(/,.*/, '')} suites can't run in the QA guest yet and QA never uses simulators on this Mac`, output: '' };
+  }
+  // A macOS suite without its own `vm` setting runs its tests in the guest too when vm.json says `"macos": true`, so no app UI opens on this Mac.
+  const macVm = isMac && suite.vm === undefined && qaVm.macVmEnabled();
 
   // For a simulator run, best-effort pre-boot the named device so the test host
   // launches without a cold-boot timeout. macOS destinations need no boot.
@@ -644,7 +650,7 @@ async function runXcodebuild(suite, ctx) {
   if (suite.extraArgs) args.push(...suite.extraArgs);
   ctx.log?.(`derivedDataPath: ${args[args.indexOf('-derivedDataPath') + 1]}`);
   // `vm: true | {…}` (macOS xcodebuild-test only): build on this Mac, run the tests in the UTM QA guest (lib/vm.mjs).
-  const useVm = ((!!suite.vm && isMac) || simVm) && action === 'test';
+  const useVm = (((!!suite.vm || macVm) && isMac) || simVm) && action === 'test';
   let vmUnreachable = false;
   let { code, out } = useVm ? { code: 0, out: '' } : await capture('xcodebuild', args, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
   if (useVm) {
