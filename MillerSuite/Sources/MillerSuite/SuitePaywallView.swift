@@ -144,6 +144,11 @@ public struct SuitePaywallView: View {
     private var body14: Font { .system(.subheadline, design: theme.bodyDesign.fontDesign) }
 
     public var body: some View {
+        GeometryReader { geo in layout(tight: geo.size.height < 760) }
+    }
+
+    /// `tight` (short phones such as the SE): smaller rows and headline so the renewal terms still fit on the first screen.
+    private func layout(tight: Bool) -> some View {
         ZStack {
             LinearGradient(colors: theme.background.count > 1 ? theme.background.map(Color.init(suiteHex:)) : [Color(suiteHex: theme.background.first ?? "#000000")] * 2,
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
@@ -155,11 +160,11 @@ public struct SuitePaywallView: View {
                     let wide = hSize == .regular
                     Group {
                         if wide {
-                            HStack(alignment: .top, spacing: 32) { VStack(alignment: .leading, spacing: 24) { hero(compact: false); features }.frame(maxWidth: .infinity)
-                                VStack(spacing: 16) { plans; cta; footer }.frame(maxWidth: 440) }
+                            HStack(alignment: .top, spacing: 32) { VStack(alignment: .leading, spacing: 24) { hero(compact: false, tight: false); features }.frame(maxWidth: .infinity)
+                                VStack(spacing: 16) { plans(tight: false); cta; footer }.frame(maxWidth: 440) }
                         } else {
                             // Phone: a compact header, then what is being bought (plans, subscribe, trial and renewal terms), then the details.
-                            VStack(alignment: .leading, spacing: 18) { hero(compact: true); plans; cta; features; footer }
+                            VStack(alignment: .leading, spacing: tight ? 10 : 18) { hero(compact: true, tight: tight); plans(tight: tight); cta; features; footer }
                         }
                     }
                     .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 28).frame(maxWidth: 980).frame(maxWidth: .infinity)
@@ -172,16 +177,16 @@ public struct SuitePaywallView: View {
     }
 
     /// `compact` (phones): no hero picture and a smaller headline, so the plans are on the first screen.
-    @ViewBuilder private func hero(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: compact ? 6 : 14) {
+    @ViewBuilder private func hero(compact: Bool, tight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 4 : 14) {
             if !compact, let h = content.hero {
                 h.make().frame(maxWidth: .infinity).frame(height: 220).clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius + 6))
                     .overlay(RoundedRectangle(cornerRadius: theme.cornerRadius + 6).strokeBorder(Color(suiteHex: theme.surfaceStroke)))
                     .accessibilityHidden(true)
             }
             Text("MILLER SUITE").font(.caption.weight(.heavy)).tracking(2).foregroundStyle(accent)
-            Text(content.headline).font(title(compact ? 26 : 34)).fixedSize(horizontal: false, vertical: true)
-            Text(content.covers).font(body14).foregroundStyle(Color(suiteHex: theme.textSecondary))
+            Text(content.headline).font(title(tight ? 22 : compact ? 26 : 34)).fixedSize(horizontal: false, vertical: true)
+            if !tight { Text(content.covers).font(body14).foregroundStyle(Color(suiteHex: theme.textSecondary)) }
         }
         .opacity(appeared ? 1 : 0).offset(y: appeared ? 0 : 14)
     }
@@ -211,15 +216,15 @@ public struct SuitePaywallView: View {
         theme.surfaceStyle == .glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color(suiteHex: theme.surface))
     }
 
-    private var plans: some View {
-        VStack(spacing: 12) {
+    private func plans(tight: Bool) -> some View {
+        VStack(spacing: tight ? 6 : 12) {
             ForEach(model.plans) { plan in
                 let isSel = model.selected == plan.id
                 Button {
                     if animated { withAnimation(.spring(duration: 0.35, bounce: 0.3)) { model.selected = plan.id } } else { model.selected = plan.id }
                 } label: {
                     HStack {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: tight ? 1 : 4) {
                             HStack(spacing: 8) {
                                 Text(planTitle(plan)).font(title(17, .semibold))
                                 if let s = model.savings(for: plan) {
@@ -234,7 +239,7 @@ public struct SuitePaywallView: View {
                         Image(systemName: isSel ? "checkmark.circle.fill" : "circle").font(.title3)
                             .foregroundStyle(isSel ? AnyShapeStyle(accent) : AnyShapeStyle(Color(suiteHex: theme.textSecondary)))
                     }
-                    .padding(16).background(surfaceFill, in: RoundedRectangle(cornerRadius: theme.cornerRadius))
+                    .padding(.horizontal, 16).padding(.vertical, tight ? 8 : 16).background(surfaceFill, in: RoundedRectangle(cornerRadius: theme.cornerRadius))
                     .overlay(RoundedRectangle(cornerRadius: theme.cornerRadius).strokeBorder(isSel ? AnyShapeStyle(accent) : AnyShapeStyle(Color(suiteHex: theme.surfaceStroke)), lineWidth: isSel ? 2.5 : 1))
                     .scaleEffect(isSel && animated ? 1.02 : 1)
                 }
