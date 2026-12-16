@@ -207,3 +207,8 @@ test('guestSourceRsyncArgs: ships sources to the same path, skipping build outpu
   assert.ok(a.includes('--exclude=.git') && a.includes('--exclude=build') && a.includes('--max-size=8m'));
   assert.equal(a.at(-2), '/w/App/'); assert.equal(a.at(-1), 'u@h:/w/App/'); assert.equal(a[a.indexOf('--rsync-path') + 1], 'PREP');
 });
+
+test('guest GUI reset quits Terminal and queued dialogs, and the watcher also presses Ignore on crash dialogs', () => {
+  assert.match(vm.guestGuiReset, /pkill -x Terminal/); assert.match(vm.guestGuiReset, /DialogType none/);
+  assert.ok(new RegExp(vm.DIALOG_BUTTONS).test('Ignore')); assert.ok(!new RegExp(vm.DIALOG_BUTTONS).test("Don't Allow"));
+});

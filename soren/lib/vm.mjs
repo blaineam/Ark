@@ -11,7 +11,7 @@
 // Everything here is either a pure function (unit-tested in test/vm.test.mjs) or a thin spawn wrapper.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, statSync, existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -389,13 +389,14 @@ export function guestTestCommand({ runDir, xctestrun, selection = [], diagMode =
 // gets those permissions, in a guest that keeps them: another reason the guest holds nothing of value.
 // Left out on purpose: SecurityAgent (administrator and keychain authorisation) and universalAccessAuthWarn.
 // `vm.dialogOwners` / `vm.dialogButtons` replace these regexes, and `vm.dismissDialogs: false` turns the watcher off.
-export const DIALOG_BUTTONS = '^(Allow|Allow Once|Allow While Using( the)? App|Allow Full Access|OK|Continue|Not Now|Later)$';
+export const DIALOG_BUTTONS = '^(Allow|Allow Once|Allow While Using( the)? App|Allow Full Access|OK|Continue|Not Now|Later|Ignore)$';
 export const DIALOG_OWNERS = '^(UserNotificationCenter|CoreServicesUIAgent|ScreenCaptureApprovals|CoreLocationAgent|NotificationCenter|UIKitSystem)$';
 // It ends by itself after `maxS` seconds, in case the stop below never reaches the guest.
 export const watcherScript = (user, { buttons = DIALOG_BUTTONS, owners = DIALOG_OWNERS, maxS = 6000 } = {}) =>
   `# soren-dialog-watch\nL=/Users/${user}/qa/dialog-watch.log; : > $L\nwhile [ $SECONDS -lt ${Math.ceil(maxS)} ]; do R=$(/Users/${user}/qa/tools/vmprep ax-click ${shq(buttons)} 20 ${shq(owners)} 2>/dev/null) && echo "$(date +%T) $R" >> $L; sleep 1; done`;
 // The watcher is started with sudo, so only sudo can stop it. Exits non-zero if it may still be running.
 // The [w] / [v] keep these patterns from matching the command line that carries them.
+export const guestGuiReset = 'defaults write com.apple.CrashReporter DialogType none; pkill -x Terminal; pkill -x "Problem Reporter"; pkill -x UserNotificationCenter; true';
 export const stopWatcherCommand = "sudo -n pkill -f 'soren-dialog-[w]atch'; sudo -n pkill -f '/qa/tools/[v]mprep ax-click'; sleep 1; sudo -n true && ! sudo -n pgrep -f 'soren-dialog-[w]atch' >/dev/null";
 export const guestKillCommand = (runDir) => `pkill -f ${shq(runDir + '/result.xcresult')} || true`;
 export const guestPruneCommand = (qaDir, keep) =>
@@ -471,7 +472,9 @@ export async function runInGuest({ cfg, dd, sourceDir, xctestrun, selection, dia
     // guest at another one: put it at the canonical mode first. vmres ships from qa-vm/ and is compiled once in the guest.
     const tools = `/Users/${c.user}/qa/tools`;
     const shipTool = (name) => {
-      const src = new URL(`../../qa-vm/${name}.swift`, import.meta.url).pathname;
+      // The guest tools live in hank/guest/macos now (they were qa-vm/ once): use whichever exists.
+      const cands = [`../../hank/guest/macos/${name}.swift`, `../../qa-vm/${name}.swift`].map((r) => new URL(r, import.meta.url).pathname);
+      const src = cands.find((f) => existsSync(f)) || cands[0];
       spawnSync('scp', ['-q', ...sshBaseArgs(c), src, `${target(c)}:${tools}/`], { timeout: 30000 });
       return `{ [ ${name} -nt ${name}.swift ] || DEVELOPER_DIR=${GUEST_DEVELOPER_DIR} xcrun swiftc -O ${name}.swift -o ${name}; }`;
     };
@@ -493,6 +496,9 @@ export async function runInGuest({ cfg, dd, sourceDir, xctestrun, selection, dia
       const r = spawnSync('ssh', [...sshT, `cd ${shq(tools)} && ${shipTool('vmprep')} && { nohup sudo launchctl asuser $(id -u) bash -c ${shq(script)} >/dev/null 2>&1 & }`], { encoding: 'utf8', timeout: 180000 });
       if (r.status !== 0) ctx.log?.(`could not start the guest dialog watcher (continuing): ${(r.stderr || '').trim().slice(0, 120)}`);
     }
+    // Leftovers of earlier runs (Terminal windows, queued crash and permission dialogs) sit over the app under test and
+    // swallow UI-test clicks: start every run from a clean desktop and stop new crash dialogs from appearing.
+    spawnSync('ssh', [...sshT, guestGuiReset], { timeout: 60000 });
     ctx.log?.('running test-without-building in the guest');
     const t = await run('ssh', [...sshT, guestTestCommand({ runDir, xctestrun, selection, diagMode, coverage, destination })], { timeoutMs: c.timeoutMs, ctx, onChild: (ch) => { child = ch; } });
     const stopped = spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), stopWatcherCommand], { timeout: 15000 });
