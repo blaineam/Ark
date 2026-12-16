@@ -81,7 +81,7 @@ export const guestProductsPrep = (pr, vol = GUEST_DATA_VOLUME) =>
 // Tests read files from the repo through #filePath (specs, goldens, docs), which is a host path: ship the source tree
 // to the same absolute path in the guest. Build output, VCS data and big media stay behind.
 export const GUEST_SOURCE_EXCLUDES = ['.git', 'build', '.build', 'DerivedData', 'node_modules', '*.xcresult', 'screenshots', 'appstore-creative', 'preview-review', '*.soren-dup', '.swiftpm', 'target'];
-export const guestSourceRsyncArgs = (src, sshArg, prep, tgt) => ['-a', '--delete', '--max-size=8m', ...GUEST_SOURCE_EXCLUDES.map((e) => `--exclude=${e}`), '-e', sshArg, '--rsync-path', prep, src + '/', tgt];
+export const guestSourceRsyncArgs = (src, sshArg, prep, tgt) => ['-a', '--delete', '--max-size=8m', ...GUEST_SOURCE_EXCLUDES.map((e) => `--exclude=${e}`), '-e', sshArg, ...(prep ? ['--rsync-path', prep] : []), src + '/', tgt];
 export const guestProductsDrop = (pr, vol = GUEST_DATA_VOLUME) => `rm -rf ${shq(vol + pr)} ${shq(pr)}`;
 
 // suite.vm: true | { host, user, key, connectTimeoutS, timeoutMs, lockTimeoutMs, keepRuns, hostnameHint, bridge }.
@@ -462,7 +462,9 @@ export async function runInGuest({ cfg, dd, sourceDir, xctestrun, selection, dia
 
     lap('products synced');
     if (sourceDir && process.env.SOREN_VM_NO_SOURCES !== '1') {
-      const ss = await run('rsync', guestSourceRsyncArgs(sourceDir, rsyncSshArg(c), guestProductsPrep(sourceDir), `${target(c)}:${shq(sourceDir)}/`), { timeoutMs: 10 * 60_000, ctx });
+      // The directory is made by its own ssh call: rsync splits --rsync-path on spaces, which breaks project folders with one.
+      spawnSync('ssh', [...sshT, guestProductsPrep(sourceDir).replace(/ && rsync$/, '')], { timeout: 60000 });
+      const ss = await run('rsync', guestSourceRsyncArgs(sourceDir, rsyncSshArg(c), null, `${target(c)}:${shq(sourceDir)}/`), { timeoutMs: 10 * 60_000, ctx });
       ctx.log?.(ss.code === 0 ? 'synced sources to the guest' : `could not sync sources (continuing): exit ${ss.code} ${(ss.out || "").trim().slice(-300)}`);
     }
     // Tests that render (glyph sharpness, window layout) depend on the display mode, and a capture run may have left the
