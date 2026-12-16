@@ -342,8 +342,16 @@ export async function acquireLock(label, { dir = lockDir(), timeoutMs, log, poll
 
 // Products live at the same absolute path on both machines.
 export const productsDir = (dd) => join(dd, 'Build', 'Products');
-export function findXctestrun(dd) {
-  try { return readdirSync(productsDir(dd)).filter((f) => f.endsWith('.xctestrun')).sort().map((f) => join(productsDir(dd), f))[0] || null; }
+// Suites of one app often share a derived-data folder, so several schemes' .xctestrun files sit side by side: take the
+// one build-for-testing just wrote for THIS scheme (named "<Scheme>_<sdk>.xctestrun"), newest first, else the newest of any.
+export function findXctestrun(dd, scheme) {
+  try {
+    const dir = productsDir(dd);
+    const all = readdirSync(dir).filter((f) => f.endsWith('.xctestrun')).map((f) => ({ f, t: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t || a.f.localeCompare(b.f));
+    const mine = scheme ? all.filter((x) => x.f.startsWith(`${scheme}_`)) : [];
+    const pick = (mine[0] || all[0]);
+    return pick ? join(dir, pick.f) : null;
+  }
   catch { return null; }
 }
 

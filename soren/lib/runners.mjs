@@ -661,7 +661,7 @@ async function runXcodebuild(suite, ctx) {
     const tBuild = Date.now();
     const built = await capture('xcodebuild', buildArgs, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
     ctx.log?.(`VM timing: host build-for-testing took ${Math.round((Date.now() - tBuild) / 1000)}s`);
-    const xctestrun = qaVm.findXctestrun(dd);
+    const xctestrun = qaVm.findXctestrun(dd, suite.scheme);
     if (built.code !== 0 || !xctestrun) {
       code = built.code || 1; out = built.out + (xctestrun ? '' : '\nno .xctestrun produced by build-for-testing\n');
     } else {

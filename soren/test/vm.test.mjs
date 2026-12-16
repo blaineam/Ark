@@ -191,3 +191,13 @@ test('guest products: land on the data volume behind a symlink, with a plain mkd
   assert.match(prep, /else mkdir -p '\/private\/tmp\/soren-dd-demo-ui\/Build\/Products'; fi && rsync$/);
   assert.equal(vm.guestProductsDrop(pr, '/Volumes/QA'), "rm -rf '/Volumes/QA/private/tmp/soren-dd-demo-ui/Build/Products' '/private/tmp/soren-dd-demo-ui/Build/Products'");
 });
+
+test('findXctestrun picks the scheme\'s own file when several share a derived-data folder', () => {
+  const dd = mkdtempSync(join(tmpdir(), 'xtr-'));
+  const p = join(dd, 'Build', 'Products'); mkdirSync(p, { recursive: true });
+  writeFileSync(join(p, 'DemoUITests_iphonesimulator27.2-arm64.xctestrun'), '');
+  writeFileSync(join(p, 'Demo_iphonesimulator27.2-arm64.xctestrun'), '');
+  assert.match(vm.findXctestrun(dd, 'Demo'), /\/Demo_iphonesimulator/);
+  assert.match(vm.findXctestrun(dd, 'DemoUITests'), /DemoUITests_iphonesimulator/);
+  assert.ok(vm.findXctestrun(dd));
+});
