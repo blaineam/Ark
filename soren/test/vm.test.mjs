@@ -149,7 +149,7 @@ test('auto-start: default name matches "macOS" and "Soren" but not other VMs', a
   assert.equal(vm.resolveVmConfig(true, { SOREN_VM_UTM: 'x' }, '/h').utmName, 'x');
 });
 
-import { parseSimDestination, guestTestCommand, simVmEnabled, guestSimPrep } from '../lib/vm.mjs';
+import { parseSimDestination, guestProductsPrep, guestProductsDrop, guestTestCommand, simVmEnabled, guestSimPrep } from '../lib/vm.mjs';
 import { test as t2 } from 'node:test';
 import assert2 from 'node:assert/strict';
 t2('simulator destinations: per-app names map to a device type, OS pins are dropped, non-iPhone/iPad stay local', () => {
@@ -181,4 +181,13 @@ test('parseSimDestination resolves id= destinations through the host device list
   const lookup = (u) => (u === '5EC4996F-B4D7-4D1B-8909-665CB6F0F4F3' ? { name: 'iPad Pro 13-inch (M5)', type: 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB' } : null);
   assert.deepEqual(parseSimDestination('platform=iOS Simulator,id=5EC4996F-B4D7-4D1B-8909-665CB6F0F4F3', lookup), { platform: 'iOS', name: 'iPad Pro 13-inch (M5)', type: 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB' });
   assert.equal(parseSimDestination('platform=iOS Simulator,id=00000000-0000-0000-0000-000000000000', lookup), null);
+});
+
+test('guest products: land on the data volume behind a symlink, with a plain mkdir fallback and a full drop', () => {
+  const pr = '/private/tmp/soren-dd-demo-ui/Build/Products';
+  const prep = vm.guestProductsPrep(pr, '/Volumes/QA');
+  assert.match(prep, /\[ -d '\/Volumes\/QA' \]/);
+  assert.match(prep, /ln -sfn '\/Volumes\/QA\/private\/tmp\/soren-dd-demo-ui\/Build\/Products' '\/private\/tmp\/soren-dd-demo-ui\/Build\/Products'/);
+  assert.match(prep, /else mkdir -p '\/private\/tmp\/soren-dd-demo-ui\/Build\/Products'; fi && rsync$/);
+  assert.equal(vm.guestProductsDrop(pr, '/Volumes/QA'), "rm -rf '/Volumes/QA/private/tmp/soren-dd-demo-ui/Build/Products' '/private/tmp/soren-dd-demo-ui/Build/Products'");
 });

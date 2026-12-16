@@ -73,6 +73,13 @@ export function guestSimPrep({ name, type }) {
   return `N=${shq(name)}; T=${shq(type)}; CREATED=0; xcrun simctl list devices | grep -qF "    $N (" || { xcrun simctl create "$N" "$T" >/dev/null && CREATED=1; } || exit 70; xcrun simctl boot "$N" 2>/dev/null; xcrun simctl bootstatus "$N" -b >/dev/null || exit 71`;
 }
 
+// The guest's own disk is small, so a data volume (a second Tart disk, APFS, mounted at /Volumes/QA) holds the synced
+// products: the same absolute path the host used still resolves, as a symlink into the volume. No volume → plain mkdir.
+export const GUEST_DATA_VOLUME = '/Volumes/QA';
+export const guestProductsPrep = (pr, vol = GUEST_DATA_VOLUME) =>
+  `if [ -d ${shq(vol)} ]; then mkdir -p ${shq(vol + pr)} && mkdir -p "$(dirname ${shq(pr)})" && { [ -L ${shq(pr)} ] || rm -rf ${shq(pr)}; } && ln -sfn ${shq(vol + pr)} ${shq(pr)}; else mkdir -p ${shq(pr)}; fi && rsync`;
+export const guestProductsDrop = (pr, vol = GUEST_DATA_VOLUME) => `rm -rf ${shq(vol + pr)} ${shq(pr)}`;
+
 // suite.vm: true | { host, user, key, connectTimeoutS, timeoutMs, lockTimeoutMs, keepRuns, hostnameHint, bridge }.
 // An explicit suite value wins over env, env wins over the default.
 export function resolveVmConfig(vm, env = process.env, home = homedir()) {
@@ -438,7 +445,7 @@ export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, dest
     const T = Date.now(), lap = (what) => ctx.log?.(`VM timing: ${what} ${Math.round((Date.now() - T) / 1000)}s into the VM phase`);
     const pr = productsDir(dd);
     ctx.log?.(`syncing products → ${c.host}:${pr}`);
-    const sync = await run('rsync', ['-a', '--delete', '-e', rsyncSshArg(c), '--rsync-path', `mkdir -p ${shq(pr)} && rsync`, pr + '/', `${target(c)}:${pr}/`], { timeoutMs: 20 * 60_000, ctx });
+    const sync = await run('rsync', ['-a', '--delete', '-e', rsyncSshArg(c), '--rsync-path', guestProductsPrep(pr), pr + '/', `${target(c)}:${pr}/`], { timeoutMs: 20 * 60_000, ctx });
     if (sync.code !== 0) return { code: sync.timedOut ? EXIT_VM_UNREACHABLE : 1, out: sync.out + `rsync to the QA VM failed (exit ${sync.code})\n`, unreachable: sync.timedOut };
 
     lap('products synced');
@@ -490,7 +497,7 @@ export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, dest
     spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), guestPruneCommand('qa', c.keepRuns)], { timeout: 30000 });
     // The guest disk is small (a 60 GB APFS container shared with the OS and the simulator runtime): the synced
     // products are ~1 GB per suite and the next run re-syncs them anyway, so drop them instead of letting them pile up.
-    if (process.env.SOREN_VM_KEEP_PRODUCTS !== '1') spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), `rm -rf ${shq(pr)}`], { timeout: 60000 });
+    if (process.env.SOREN_VM_KEEP_PRODUCTS !== '1') spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), guestProductsDrop(pr)], { timeout: 60000 });
     lap('result pulled, done');
     return { code, out };
   } finally {
