@@ -55,3 +55,17 @@ struct RenewalCopyTests {
         }
     }
 }
+
+#if canImport(StoreKit) && canImport(SwiftUI)
+import StoreKit
+@Suite("Free trial length for the paywall")
+struct TrialLengthTests {
+    @Test func everyPeriodUnitIsRead() {
+        #expect(SuitePaywallModel.trialDays(value: 3, unit: .day) == 3)
+        #expect(SuitePaywallModel.trialDays(value: 1, unit: .week) == 7)
+        #expect(SuitePaywallModel.trialDays(value: 2, unit: .week) == 14)
+        #expect(SuitePaywallModel.trialDays(value: 1, unit: .month) == 30)   // used to be dropped, leaving the plan with no trial wording
+        #expect(SuitePaywallModel.trialDays(value: 1, unit: .year) == 365)
+    }
+}
+#endif

@@ -60,20 +60,38 @@ public final class SuitePaywallModel {
         ids.append(contentsOf: ownSubscriptionIDs)
         do {
             let products = try await Product.products(for: ids)
-            plans = products.compactMap { p -> Plan? in
-                if p.id == lifetimeProductID { return Plan(id: p.id, tier: nil, kind: .lifetime, displayPrice: p.displayPrice, price: p.price, trialDays: nil, product: p) }
+            var built: [Plan] = []
+            for p in products {
+                if p.id == lifetimeProductID { built.append(Plan(id: p.id, tier: nil, kind: .lifetime, displayPrice: p.displayPrice, price: p.price, trialDays: nil, product: p)); continue }
                 let own = ownSubscriptionIDs.contains(p.id)
-                guard own || SuiteProductID.parse(p.id) != nil else { return nil }
-                var days: Int?
-                if let o = p.subscription?.introductoryOffer, o.paymentMode == .freeTrial {
-                    switch o.period.unit { case .day: days = o.period.value; case .week: days = o.period.value * 7; default: break }
-                }
+                guard own || SuiteProductID.parse(p.id) != nil else { continue }
+                let days = await Self.freeTrialDays(of: p)
                 let yearly = own ? p.subscription?.subscriptionPeriod.unit == .year : SuiteProductID.parse(p.id)?.period == .yearly
-                return Plan(id: p.id, tier: own ? nil : SuiteProductID.parse(p.id)?.tier, kind: yearly ? .yearly : .monthly, displayPrice: p.displayPrice, price: p.price, trialDays: days, product: p)
-            }.sorted { (($0.tier?.rawValue ?? "~"), $0.kind.rawValue) < (($1.tier?.rawValue ?? "~"), $1.kind.rawValue) }
+                built.append(Plan(id: p.id, tier: own ? nil : SuiteProductID.parse(p.id)?.tier, kind: yearly ? .yearly : .monthly, displayPrice: p.displayPrice, price: p.price, trialDays: days, product: p))
+            }
+            plans = built.sorted { (($0.tier?.rawValue ?? "~"), $0.kind.rawValue) < (($1.tier?.rawValue ?? "~"), $1.kind.rawValue) }
             if selected == nil { selected = plans.first(where: { $0.kind == .yearly })?.id ?? plans.first?.id }
             message = plans.isEmpty ? "Purchases are not available right now." : nil
         } catch { message = "Could not reach the App Store. Try again later." }
+    }
+
+    /// Length in days of the free trial this person would actually get on `product`, or nil. Every plan with a trial is described the same
+    /// way: the offer is read for any period unit (days, weeks, months, years), and it is shown only when the person is still eligible for
+    /// it (an introductory offer is used once per subscription group), so the paywall never promises a trial StoreKit will not give.
+    static func freeTrialDays(of product: Product) async -> Int? {
+        guard let sub = product.subscription, let offer = sub.introductoryOffer, offer.paymentMode == .freeTrial,
+              await sub.isEligibleForIntroOffer else { return nil }
+        return trialDays(value: offer.period.value, unit: offer.period.unit)
+    }
+
+    nonisolated static func trialDays(value: Int, unit: Product.SubscriptionPeriod.Unit) -> Int {
+        switch unit {
+        case .day: value
+        case .week: value * 7
+        case .month: value * 30
+        case .year: value * 365
+        @unknown default: value
+        }
     }
 
     /// "Save N%" for a yearly plan against the same tier's monthly plan, from real StoreKit prices.
@@ -126,39 +144,49 @@ public struct SuitePaywallView: View {
     private var body14: Font { .system(.subheadline, design: theme.bodyDesign.fontDesign) }
 
     public var body: some View {
+        GeometryReader { geo in layout(tight: geo.size.height < 760) }
+    }
+
+    /// `tight` (short phones such as the SE): smaller rows and headline so the renewal terms still fit on the first screen.
+    private func layout(tight: Bool) -> some View {
         ZStack {
             LinearGradient(colors: theme.background.count > 1 ? theme.background.map(Color.init(suiteHex:)) : [Color(suiteHex: theme.background.first ?? "#000000")] * 2,
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            ScrollView {
-                let wide = hSize == .regular
-                Group {
-                    if wide {
-                        HStack(alignment: .top, spacing: 32) { VStack(alignment: .leading, spacing: 24) { hero; features }.frame(maxWidth: .infinity)
-                            VStack(spacing: 16) { plans; cta; footer }.frame(maxWidth: 440) }
-                    } else {
-                        VStack(alignment: .leading, spacing: 24) { hero; features; plans; cta; footer }
+            // The close button has its own bar above the scrolling page, so it can never sit on top of a plan.
+            VStack(spacing: 0) {
+                HStack { Spacer(); Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2).symbolRenderingMode(.hierarchical) }
+                    .buttonStyle(.plain).foregroundStyle(Color(suiteHex: theme.textSecondary)).accessibilityLabel("Close").padding(.horizontal, 16).padding(.vertical, 10) }
+                ScrollView {
+                    let wide = hSize == .regular
+                    Group {
+                        if wide {
+                            HStack(alignment: .top, spacing: 32) { VStack(alignment: .leading, spacing: 24) { hero(compact: false, tight: false); features }.frame(maxWidth: .infinity)
+                                VStack(spacing: 16) { plans(tight: false); cta; footer }.frame(maxWidth: 440) }
+                        } else {
+                            // Phone: a compact header, then what is being bought (plans, subscribe, trial and renewal terms), then the details.
+                            VStack(alignment: .leading, spacing: tight ? 10 : 18) { hero(compact: true, tight: tight); plans(tight: tight); cta; features; footer }
+                        }
                     }
+                    .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 28).frame(maxWidth: 980).frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 20).padding(.vertical, 28).frame(maxWidth: 980).frame(maxWidth: .infinity)
             }
-            VStack { HStack { Spacer(); Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2).symbolRenderingMode(.hierarchical) }
-                .buttonStyle(.plain).foregroundStyle(Color(suiteHex: theme.textSecondary)).accessibilityLabel("Close").padding(16) }; Spacer() }
         }
         .foregroundStyle(Color(suiteHex: theme.textPrimary))
         .task { await model.load() }
         .onAppear { if animated { withAnimation(.spring(duration: 0.7, bounce: 0.25)) { appeared = true } } else { appeared = true } }
     }
 
-    @ViewBuilder private var hero: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let h = content.hero {
+    /// `compact` (phones): no hero picture and a smaller headline, so the plans are on the first screen.
+    @ViewBuilder private func hero(compact: Bool, tight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 4 : 14) {
+            if !compact, let h = content.hero {
                 h.make().frame(maxWidth: .infinity).frame(height: 220).clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius + 6))
                     .overlay(RoundedRectangle(cornerRadius: theme.cornerRadius + 6).strokeBorder(Color(suiteHex: theme.surfaceStroke)))
                     .accessibilityHidden(true)
             }
             Text("MILLER SUITE").font(.caption.weight(.heavy)).tracking(2).foregroundStyle(accent)
-            Text(content.headline).font(title(34)).fixedSize(horizontal: false, vertical: true)
-            Text(content.covers).font(body14).foregroundStyle(Color(suiteHex: theme.textSecondary))
+            Text(content.headline).font(title(tight ? 22 : compact ? 26 : 34)).fixedSize(horizontal: false, vertical: true)
+            if !tight { Text(content.covers).font(body14).foregroundStyle(Color(suiteHex: theme.textSecondary)) }
         }
         .opacity(appeared ? 1 : 0).offset(y: appeared ? 0 : 14)
     }
@@ -188,15 +216,15 @@ public struct SuitePaywallView: View {
         theme.surfaceStyle == .glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color(suiteHex: theme.surface))
     }
 
-    private var plans: some View {
-        VStack(spacing: 12) {
+    private func plans(tight: Bool) -> some View {
+        VStack(spacing: tight ? 6 : 12) {
             ForEach(model.plans) { plan in
                 let isSel = model.selected == plan.id
                 Button {
                     if animated { withAnimation(.spring(duration: 0.35, bounce: 0.3)) { model.selected = plan.id } } else { model.selected = plan.id }
                 } label: {
                     HStack {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: tight ? 1 : 4) {
                             HStack(spacing: 8) {
                                 Text(planTitle(plan)).font(title(17, .semibold))
                                 if let s = model.savings(for: plan) {
@@ -211,7 +239,7 @@ public struct SuitePaywallView: View {
                         Image(systemName: isSel ? "checkmark.circle.fill" : "circle").font(.title3)
                             .foregroundStyle(isSel ? AnyShapeStyle(accent) : AnyShapeStyle(Color(suiteHex: theme.textSecondary)))
                     }
-                    .padding(16).background(surfaceFill, in: RoundedRectangle(cornerRadius: theme.cornerRadius))
+                    .padding(.horizontal, 16).padding(.vertical, tight ? 8 : 16).background(surfaceFill, in: RoundedRectangle(cornerRadius: theme.cornerRadius))
                     .overlay(RoundedRectangle(cornerRadius: theme.cornerRadius).strokeBorder(isSel ? AnyShapeStyle(accent) : AnyShapeStyle(Color(suiteHex: theme.surfaceStroke)), lineWidth: isSel ? 2.5 : 1))
                     .scaleEffect(isSel && animated ? 1.02 : 1)
                 }
