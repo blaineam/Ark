@@ -164,11 +164,14 @@ public struct SuitePaywallView: View {
                                 VStack(spacing: 16) { plans(tight: false); cta; footer }.frame(maxWidth: 440) }
                         } else {
                             // Phone: a compact header, then what is being bought (plans, subscribe, trial and renewal terms), then the details.
-                            VStack(alignment: .leading, spacing: tight ? 10 : 18) { hero(compact: true, tight: tight); plans(tight: tight); cta; features; footer }
+                            VStack(alignment: .leading, spacing: tight ? 10 : 18) { hero(compact: true, tight: tight); plans(tight: tight); features; supportNotes }
                         }
                     }
                     .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 28).frame(maxWidth: 980).frame(maxWidth: .infinity)
                 }
+                // Phone: the subscribe button, the renewal and cancel terms, Restore and the legal links are pinned under the scrolling page, so
+                // they are on the first screen however many plans are listed (App Review 3.1.2(c)).
+                if hSize != .regular { bottomBar(tight: tight) }
             }
         }
         .foregroundStyle(Color(suiteHex: theme.textPrimary))
@@ -295,16 +298,29 @@ public struct SuitePaywallView: View {
         return "Unlock"
     }
 
-    private var footer: some View {
+    private var supportNotes: some View {
         VStack(spacing: 10) {
             Text(content.supportNote).font(.footnote).foregroundStyle(Color(suiteHex: theme.textSecondary))
                 .accessibilityIdentifier(SuiteCopy.accessibilityID)
             Text(SuiteCopy.subscriptionOnly).font(.caption).foregroundStyle(Color(suiteHex: theme.textSecondary))
-            HStack(spacing: 18) {
-                if let t = content.termsURL { Link("Terms of Use", destination: t) }
-                if let p = content.privacyURL { Link("Privacy Policy", destination: p) }
-            }.font(.caption)
         }
+    }
+
+    private var legalLinks: some View {
+        HStack(spacing: 18) {
+            if let t = content.termsURL { Link("Terms of Use", destination: t) }
+            if let p = content.privacyURL { Link("Privacy Policy", destination: p) }
+        }.font(.caption)
+    }
+
+    /// Wide layouts keep everything in the right-hand column.
+    private var footer: some View { VStack(spacing: 10) { supportNotes; legalLinks } }
+
+    private func bottomBar(tight: Bool) -> some View {
+        VStack(spacing: tight ? 6 : 8) { cta; legalLinks }
+            .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
+            .frame(maxWidth: 980).frame(maxWidth: .infinity)
+            .background(Color(suiteHex: theme.background.last ?? "#000000").opacity(0.96).shadow(.drop(color: .black.opacity(0.35), radius: 10, y: -4)))
     }
 }
 
