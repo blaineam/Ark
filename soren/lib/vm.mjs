@@ -463,7 +463,7 @@ export async function runInGuest({ cfg, dd, sourceDir, xctestrun, selection, dia
     lap('products synced');
     if (sourceDir && process.env.SOREN_VM_NO_SOURCES !== '1') {
       const ss = await run('rsync', guestSourceRsyncArgs(sourceDir, rsyncSshArg(c), guestProductsPrep(sourceDir), `${target(c)}:${sourceDir}/`), { timeoutMs: 10 * 60_000, ctx });
-      ctx.log?.(ss.code === 0 ? 'synced sources to the guest' : `could not sync sources (continuing): exit ${ss.code}`);
+      ctx.log?.(ss.code === 0 ? 'synced sources to the guest' : `could not sync sources (continuing): exit ${ss.code} ${(ss.out || "").trim().slice(-300)}`);
     }
     // Tests that render (glyph sharpness, window layout) depend on the display mode, and a capture run may have left the
     // guest at another one: put it at the canonical mode first. vmres ships from qa-vm/ and is compiled once in the guest.
