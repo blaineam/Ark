@@ -665,7 +665,7 @@ async function runXcodebuild(suite, ctx) {
     if (built.code !== 0 || !xctestrun) {
       code = built.code || 1; out = built.out + (xctestrun ? '' : '\nno .xctestrun produced by build-for-testing\n');
     } else {
-      const g = await qaVm.runInGuest({ cfg: vmCfg, dd, xctestrun, selection: qaVm.guestSelectionArgs(suite.extraArgs),
+      const g = await qaVm.runInGuest({ cfg: vmCfg, dd, sourceDir: ctx.root, xctestrun, selection: qaVm.guestSelectionArgs(suite.extraArgs),
         diagMode: suite.collectTestDiagnostics || 'never', destination: simVm ? destination : undefined, coverage: wantCoverage, resultBundle, label: `${ctx.project}/${suite.name}`, ctx });
       code = g.code; vmUnreachable = !!g.unreachable;
       // test-without-building ends with `** TEST EXECUTE SUCCEEDED **` (not `** TEST SUCCEEDED **`); normalise so the

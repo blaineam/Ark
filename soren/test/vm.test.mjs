@@ -201,3 +201,9 @@ test('findXctestrun picks the scheme\'s own file when several share a derived-da
   assert.match(vm.findXctestrun(dd, 'DemoUITests'), /DemoUITests_iphonesimulator/);
   assert.ok(vm.findXctestrun(dd));
 });
+
+test('guestSourceRsyncArgs: ships sources to the same path, skipping build output and big files', () => {
+  const a = vm.guestSourceRsyncArgs('/w/App', 'ssh x', 'PREP', 'u@h:/w/App/');
+  assert.ok(a.includes('--exclude=.git') && a.includes('--exclude=build') && a.includes('--max-size=8m'));
+  assert.equal(a.at(-2), '/w/App/'); assert.equal(a.at(-1), 'u@h:/w/App/'); assert.equal(a[a.indexOf('--rsync-path') + 1], 'PREP');
+});

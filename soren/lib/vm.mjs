@@ -78,6 +78,10 @@ export function guestSimPrep({ name, type }) {
 export const GUEST_DATA_VOLUME = '/Volumes/QA';
 export const guestProductsPrep = (pr, vol = GUEST_DATA_VOLUME) =>
   `if [ -d ${shq(vol)} ]; then mkdir -p ${shq(vol + pr)} && mkdir -p "$(dirname ${shq(pr)})" && { [ -L ${shq(pr)} ] || rm -rf ${shq(pr)}; } && ln -sfn ${shq(vol + pr)} ${shq(pr)}; else mkdir -p ${shq(pr)}; fi && rsync`;
+// Tests read files from the repo through #filePath (specs, goldens, docs), which is a host path: ship the source tree
+// to the same absolute path in the guest. Build output, VCS data and big media stay behind.
+export const GUEST_SOURCE_EXCLUDES = ['.git', 'build', '.build', 'DerivedData', 'node_modules', '*.xcresult', 'screenshots', 'appstore-creative', 'preview-review', '*.soren-dup', '.swiftpm', 'target'];
+export const guestSourceRsyncArgs = (src, sshArg, prep, tgt) => ['-a', '--delete', '--max-size=8m', ...GUEST_SOURCE_EXCLUDES.map((e) => `--exclude=${e}`), '-e', sshArg, '--rsync-path', prep, src + '/', tgt];
 export const guestProductsDrop = (pr, vol = GUEST_DATA_VOLUME) => `rm -rf ${shq(vol + pr)} ${shq(pr)}`;
 
 // suite.vm: true | { host, user, key, connectTimeoutS, timeoutMs, lockTimeoutMs, keepRuns, hostnameHint, bridge }.
@@ -426,7 +430,7 @@ function run(cmd, args, { timeoutMs, ctx, onChild } = {}) {
 // Sync products, run the guest test, pull the result bundle back to `resultBundle`.
 // Resolves { code, out, unreachable? }. Host side effects are confined to the lock, rsync and ssh;
 // nothing here launches an app on THIS Mac.
-export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, destination, coverage, resultBundle, label, ctx }) {
+export async function runInGuest({ cfg, dd, sourceDir, xctestrun, selection, diagMode, destination, coverage, resultBundle, label, ctx }) {
   const found = await ensureHostStartingVm(cfg, { log: ctx.log });
   if (found.error) return { code: EXIT_VM_UNREACHABLE, out: found.error + '\n', unreachable: true };
   const c = found.cfg;
@@ -457,6 +461,10 @@ export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, dest
     if (sync.code !== 0) return { code: sync.timedOut ? EXIT_VM_UNREACHABLE : 1, out: sync.out + `rsync to the QA VM failed (exit ${sync.code})\n`, unreachable: sync.timedOut };
 
     lap('products synced');
+    if (sourceDir && process.env.SOREN_VM_NO_SOURCES !== '1') {
+      const ss = await run('rsync', guestSourceRsyncArgs(sourceDir, rsyncSshArg(c), guestProductsPrep(sourceDir), `${target(c)}:${sourceDir}/`), { timeoutMs: 10 * 60_000, ctx });
+      ctx.log?.(ss.code === 0 ? 'synced sources to the guest' : `could not sync sources (continuing): exit ${ss.code}`);
+    }
     // Tests that render (glyph sharpness, window layout) depend on the display mode, and a capture run may have left the
     // guest at another one: put it at the canonical mode first. vmres ships from qa-vm/ and is compiled once in the guest.
     const tools = `/Users/${c.user}/qa/tools`;
@@ -505,7 +513,7 @@ export async function runInGuest({ cfg, dd, xctestrun, selection, diagMode, dest
     spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), guestPruneCommand('qa', c.keepRuns)], { timeout: 30000 });
     // The guest disk is small (a 60 GB APFS container shared with the OS and the simulator runtime): the synced
     // products are ~1 GB per suite and the next run re-syncs them anyway, so drop them instead of letting them pile up.
-    if (process.env.SOREN_VM_KEEP_PRODUCTS !== '1') spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), guestProductsDrop(pr)], { timeout: 60000 });
+    if (process.env.SOREN_VM_KEEP_PRODUCTS !== '1') spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), guestProductsDrop(pr) + (sourceDir ? '; ' + guestProductsDrop(sourceDir) : '')], { timeout: 60000 });
     lap('result pulled, done');
     return { code, out };
   } finally {
