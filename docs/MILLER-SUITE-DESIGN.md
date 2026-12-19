@@ -119,6 +119,20 @@ One one-time purchase that unlocks every paid app and feature, forever: the same
 - **Cross-platform**: licensing catalog plan `ultimate-lifetime` (one-time, same features and `includes` as `ultimate-yearly`, Apple ids `<bundle>.suite.ultimate.lifetime`).
 - **Creating the products**: `rocket/scripts/miller-suite-lifetime.mjs` (dry run by default; price read from the private prices file).
 
+## Quiet discoverability (owner, 2026-12-19)
+
+People should be able to find the optional paid layer without being nagged. `SuiteDiscovery.swift` carries the shared pieces; each app adds them
+where its paid features live.
+
+1. Paid features show in place with a small badge (`.suitePlusBadged`, `SuitePlusBadge`); a tap opens a short sheet about the paid layer.
+2. One gentle, dismissible line after a real win, such as the third saved song (`SuiteNudgeLine`, `SuiteNudgePolicy`). Closing it, or following
+   it, ends it for good. It is never shown to someone who already has the paid features.
+3. An always-there row at the top of Settings, or the app's nearest equivalent (`SuitePlusRow`).
+4. No pop-ups: nothing at launch, nothing on a timer, no repeated prompts.
+
+The policy is pure and tested (`DiscoveryTests`); views carry no prices (StoreKit supplies them in the sheet). Strings are in nine locales,
+machine-written and marked `needs_review`.
+
 ## What stays out of scope
 
 Scripture Alone. A lifetime Suite or Player Won (only Ultimate has a lifetime). A Suite account or login. A hub app. Google Play Billing, in any app, ever (owner decision 2026-12-11: none of the apps use Play Billing). Android Suite/bundle purchases happen on the web through the shared licensing service, in DIRECT builds distributed outside Play; no paid-unlock or web-checkout path exists inside any Play-distributed build. Until then Android/Windows are unlocked from iOS, or by ES's own license-key path.
