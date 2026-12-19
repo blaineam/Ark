@@ -17,7 +17,9 @@ public enum SuiteEnvironment: String, Codable, Sendable { case production = "Pro
         #else
         let debug = false
         #endif
-        return accepted(isDebug: debug, receiptFileName: Bundle.main.appStoreReceiptURL?.lastPathComponent)
+        // KVC: the typed property is deprecated in iOS 18 and apps build with warnings as errors.
+        let receipt = (Bundle.main.value(forKey: "appStoreReceiptURL") as? URL)?.lastPathComponent
+        return accepted(isDebug: debug, receiptFileName: receipt)
     }
 }
 
