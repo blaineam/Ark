@@ -75,12 +75,32 @@ public struct KeychainEntitlementStore: SuiteEntitlementStore {
 public struct CloudKitEntitlementStore: SuiteEntitlementStore {
     public let name = "cloudkit"
     private let containerID: String
-    public init(containerID: String) { self.containerID = containerID }
+    private let enabled: Bool
+    /// `enabled: false` makes the store inert (load finds nothing, save and clear do nothing) instead of touching CloudKit.
+    /// `CKContainer(identifier:)` traps when the container is not in the app's entitlements, so apps pass the same build flag that adds the
+    /// entitlement. On macOS the entitlement is also read from the signed binary, so a missing one disables the store on its own.
+    public init(containerID: String, enabled: Bool = true) {
+        self.containerID = containerID
+        self.enabled = enabled && CloudKitEntitlementStore.isProvisioned(containerID)
+    }
+
+    /// False only when it can be proven that the container is missing from this build's entitlements (macOS). iOS has no public way to read
+    /// them at run time, so it answers true there and relies on `enabled`.
+    static func isProvisioned(_ containerID: String) -> Bool {
+        #if os(macOS)
+        guard let task = SecTaskCreateFromSelf(nil),
+              let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-container-identifiers" as CFString, nil) else { return false }
+        return (value as? [String])?.contains(containerID) ?? false
+        #else
+        return true
+        #endif
+    }
 
     private var recordID: CKRecord.ID { CKRecord.ID(recordName: "current") }
     private var db: CKDatabase { CKContainer(identifier: containerID).privateCloudDatabase }
 
     public func load() async throws -> SuiteEntitlement? {
+        guard enabled else { return nil }
         do {
             let record = try await db.record(for: recordID)
             guard let data = record["payload"] as? Data else { return nil }
@@ -89,6 +109,7 @@ public struct CloudKitEntitlementStore: SuiteEntitlementStore {
     }
 
     public func save(_ e: SuiteEntitlement) async throws {
+        guard enabled else { return }
         let data = try e.encoded()
         let record: CKRecord
         do { record = try await db.record(for: recordID) }
@@ -98,6 +119,7 @@ public struct CloudKitEntitlementStore: SuiteEntitlementStore {
     }
 
     public func clear() async throws {
+        guard enabled else { return }
         do { _ = try await db.deleteRecord(withID: recordID) } catch let e as CKError where e.code == .unknownItem {}
     }
 }

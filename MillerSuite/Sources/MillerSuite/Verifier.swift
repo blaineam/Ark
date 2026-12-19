@@ -12,6 +12,11 @@ public struct SuiteVerifier: Sendable {
         self.trust = trust; self.allowedBundleIDs = allowedBundleIDs; self.acceptedEnvironments = acceptedEnvironments
     }
 
+    /// Verifier for the running build: environments from `SuiteEnvironment.forThisBuild`. Prefer this over listing environments in the app.
+    public static func forThisBuild(trust: SuiteTrust, allowedBundleIDs: Set<String>) -> SuiteVerifier {
+        SuiteVerifier(trust: trust, allowedBundleIDs: allowedBundleIDs, acceptedEnvironments: SuiteEnvironment.forThisBuild)
+    }
+
     private struct TxPayload: Decodable {
         var bundleId: String, productId: String, originalTransactionId: String
         var expiresDate: Double?, revocationDate: Double?, environment: String?
