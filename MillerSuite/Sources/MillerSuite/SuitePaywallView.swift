@@ -52,6 +52,17 @@ public final class SuitePaywallModel {
         self.ownSubscriptionIDs = ownSubscriptionIDs; self.ownName = ownName
     }
 
+    /// How a Miller Suite product id is listed: its tier and plan kind. Pure, so the lifetime classification is unit-tested
+    /// (a lifetime product has no subscription period and must never be read as monthly).
+    nonisolated static func suiteShape(of productID: String) -> (tier: SuiteTier, kind: Kind)? {
+        guard let id = SuiteProductID.parse(productID) else { return nil }
+        switch id.period {
+        case .monthly: return (id.tier, .monthly)
+        case .yearly: return (id.tier, .yearly)
+        case .lifetime: return (id.tier, .lifetime)
+        }
+    }
+
     /// Tiers shown, best first; the yearly plan of the first tier is selected by default.
     public func load() async {
         busy = true; defer { busy = false }
@@ -66,8 +77,8 @@ public final class SuitePaywallModel {
                 let own = ownSubscriptionIDs.contains(p.id)
                 guard own || SuiteProductID.parse(p.id) != nil else { continue }
                 // Ultimate Lifetime is a one-time Suite product (no subscription period): its own plan kind, never read as monthly.
-                if !own, let id = SuiteProductID.parse(p.id), id.period == .lifetime {
-                    built.append(Plan(id: p.id, tier: id.tier, kind: .lifetime, displayPrice: p.displayPrice, price: p.price, trialDays: nil, product: p)); continue
+                if !own, let shape = Self.suiteShape(of: p.id), shape.kind == .lifetime {
+                    built.append(Plan(id: p.id, tier: shape.tier, kind: .lifetime, displayPrice: p.displayPrice, price: p.price, trialDays: nil, product: p)); continue
                 }
                 let days = await Self.freeTrialDays(of: p)
                 let yearly = own ? p.subscription?.subscriptionPeriod.unit == .year : SuiteProductID.parse(p.id)?.period == .yearly
