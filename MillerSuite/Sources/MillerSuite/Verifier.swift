@@ -30,11 +30,13 @@ public struct SuiteVerifier: Sendable {
         guard let env = SuiteEnvironment(rawValue: p.environment ?? ""), acceptedEnvironments.contains(env) else {
             throw SuiteError.wrongEnvironment(p.environment ?? "none")
         }
-        guard let exp = p.expiresDate else { throw SuiteError.malformed }
+        // A lifetime is a non-consumable: Apple gives it no expiry. Anything else must have one.
+        guard p.expiresDate != nil || product.isLifetime else { throw SuiteError.malformed }
+        guard p.expiresDate == nil || !product.isLifetime else { throw SuiteError.malformed }
 
         var renews = false
         var grace: Date?
-        if let renewalJWS {
+        if let renewalJWS, !product.isLifetime {
             let r = try CompactJWS(renewalJWS)
             try verifySignature(r, trust: trust, at: now)
             guard let rp = try? JSONDecoder().decode(RenewalPayload.self, from: r.payload),
@@ -44,7 +46,7 @@ public struct SuiteVerifier: Sendable {
         }
         let e = SuiteEntitlement(tier: product.tier, productID: p.productId, sourceBundleID: p.bundleId,
                                  originalTransactionID: p.originalTransactionId,
-                                 expiresAt: Date(timeIntervalSince1970: exp / 1000), willAutoRenew: renews,
+                                 expiresAt: p.expiresDate.map { Date(timeIntervalSince1970: $0 / 1000) } ?? SuiteEntitlement.neverExpires, willAutoRenew: renews,
                                  graceExpiresAt: grace, environment: env, transactionJWS: transactionJWS, renewalJWS: renewalJWS)
         guard e.isActive(at: now) else { throw SuiteError.expired }
         return e

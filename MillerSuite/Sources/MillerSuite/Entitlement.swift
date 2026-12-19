@@ -33,8 +33,15 @@ public struct SuiteEntitlement: Codable, Equatable, Sendable {
     /// Within this many days of the end, the paywall should suggest refreshing.
     public static let refreshHintDays = 3
 
+    /// True for the one-time Ultimate Lifetime: no expiry, no renewal, no grace.
+    public var isLifetime: Bool { SuiteProductID.parse(productID)?.isLifetime ?? false }
+
+    /// `expiresAt` of a lifetime entitlement (it has none from Apple).
+    public static let neverExpires = Date(timeIntervalSince1970: 253_402_300_799) // 9999-12-31
+
     /// The moment access really ends.
     public var accessEndsAt: Date {
+        if isLifetime { return Self.neverExpires }
         if let grace = graceExpiresAt, grace > expiresAt { return grace }
         return willAutoRenew ? expiresAt.addingTimeInterval(TimeInterval(Self.renewingGraceDays * 86_400)) : expiresAt
     }
@@ -43,7 +50,8 @@ public struct SuiteEntitlement: Codable, Equatable, Sendable {
 
     /// True once the paid period is over or near its end, so the paywall can say "open <source app> to refresh".
     public func needsRefreshHint(at now: Date) -> Bool {
-        now >= expiresAt.addingTimeInterval(-TimeInterval(Self.refreshHintDays * 86_400))
+        if isLifetime { return false }
+        return now >= expiresAt.addingTimeInterval(-TimeInterval(Self.refreshHintDays * 86_400))
     }
 
     /// Which of two verified entitlements to keep: later end first, then higher tier.

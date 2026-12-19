@@ -5,7 +5,7 @@ Package: `_shared/MillerSuite` (Swift). Worker: the shared licence worker (see t
 
 ## Decisions already made (owner)
 
-- Subscription only. No lifetime Suite. Per-app one-time unlocks stay (ExampleUtil Pro etc).
+- Subscription only, with one exception: Ultimate Lifetime (owner, 2026-12-18; see below). No lifetime Suite or Player Won. Per-app one-time unlocks stay (ExampleUtil Pro etc).
 - Tiers: **Suite** = utility apps. **Player Won** = clever-games bundle. **Ultimate** = every app, plus an iOS subscription unlocks the Windows/Android features.
 - No accounts, local-first. Scripture Alone is excluded forever (free by licensing). Neon Club stays Parlor-only.
 - Every paywall carries the optional-support note.
@@ -107,9 +107,21 @@ iOS app (Ultimate)                    license worker                    Windows/
 
 Not deployed until the owner approves prices; the worker ships with tests and a `SUITE_*` config block that is inert until secrets are set.
 
+## Ultimate Lifetime (owner, 2026-12-18)
+
+One one-time purchase that unlocks every paid app and feature, forever: the same coverage as Ultimate, never expires. Reverses "no lifetime" for this single product; Suite and Player Won stay subscription-only, and per-app one-time unlocks stay. Price lives in App Store Connect and the private notes, not here.
+
+- **Product id** `<bundle>.suite.ultimate.lifetime`, a non-consumable in every selling app (`SuiteProductID` period `lifetime`, parsed for Ultimate only). Same JWS sharing as the subscriptions: Apple's transaction JWS, re-verified by every app, no key of ours.
+- **Verifier**: a lifetime transaction has no `expiresDate`; the verifier requires that (a lifetime with an expiry, or a subscription without one, is malformed), skips renewal info, and sets `expiresAt` to `SuiteEntitlement.neverExpires`. Revoked (refunded) and wrong-environment transactions are refused as before. A lifetime always wins the merge over any subscription.
+- **Known limit**: a copy of a lifetime JWS in another app's keychain or CloudKit record does not learn of a later refund until the source app refreshes. Same exposure as any receipt; the cross-platform path asks Apple and honours refund notifications.
+- **Storefront**: `StoreKitSuiteSource.productIDs` lists the lifetime for Ultimate only. Apps show it below the Ultimate subscriptions.
+- **Gifts**: an App Store Connect offer code on the lifetime product (redeemed in any app, then shared by the Suite as above), or an operator comp of `miller-suite/ultimate-lifetime` in the licensing service (no end date, never-expiring licences, covers Windows, Android and Linux).
+- **Cross-platform**: licensing catalog plan `ultimate-lifetime` (one-time, same features and `includes` as `ultimate-yearly`, Apple ids `<bundle>.suite.ultimate.lifetime`).
+- **Creating the products**: `rocket/scripts/miller-suite-lifetime.mjs` (dry run by default; price read from the private prices file).
+
 ## What stays out of scope
 
-Scripture Alone. A lifetime Suite. A Suite account or login. A hub app. Google Play Billing, in any app, ever (owner decision 2026-12-11: none of the apps use Play Billing). Android Suite/bundle purchases happen on the web through the shared licensing service, in DIRECT builds distributed outside Play; no paid-unlock or web-checkout path exists inside any Play-distributed build. Until then Android/Windows are unlocked from iOS, or by ES's own license-key path.
+Scripture Alone. A lifetime Suite or Player Won (only Ultimate has a lifetime). A Suite account or login. A hub app. Google Play Billing, in any app, ever (owner decision 2026-12-11: none of the apps use Play Billing). Android Suite/bundle purchases happen on the web through the shared licensing service, in DIRECT builds distributed outside Play; no paid-unlock or web-checkout path exists inside any Play-distributed build. Until then Android/Windows are unlocked from iOS, or by ES's own license-key path.
 
 ## Prices
 

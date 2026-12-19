@@ -1,6 +1,6 @@
 import Foundation
 
-/// A Miller Suite subscription tier. Subscription only; there is no lifetime tier.
+/// A Miller Suite tier. Tiers are subscriptions, except that Ultimate also has a one-time Lifetime (`SuitePeriod.lifetime`).
 public enum SuiteTier: String, Codable, CaseIterable, Sendable, Comparable {
     case suite, playerWon = "playerwon", ultimate
 
@@ -32,7 +32,11 @@ public enum SuiteBenefit: Sendable {
 
 public enum AppFamily: String, Codable, Sendable { case utility, game, excluded }
 
-public enum SuitePeriod: String, Codable, Sendable { case monthly, yearly }
+public enum SuitePeriod: String, Codable, Sendable {
+    case monthly, yearly
+    /// One-time, never expires, Ultimate only (owner decision 2026-12-18; giftable via offer codes or an admin comp).
+    case lifetime
+}
 
 /// Maps bundle ids to families. Scripture Alone is excluded in code, always, whatever is injected.
 public struct SuiteCatalog: Sendable {
@@ -89,8 +93,12 @@ public struct SuiteProductID: Equatable, Sendable {
               let period = SuitePeriod(rawValue: parts[parts.count - 1]) else { return nil }
         let bundle = parts.dropLast(3).joined(separator: ".")
         guard !bundle.isEmpty, !parts.dropLast(3).contains("") else { return nil }
+        guard period != .lifetime || tier == .ultimate else { return nil } // Lifetime exists for Ultimate only
         return SuiteProductID(bundleID: bundle, tier: tier, period: period)
     }
+
+    /// Whether this product never expires.
+    public var isLifetime: Bool { period == .lifetime }
 
     /// Tiers an app of `family` offers for sale.
     public static func sellable(in family: AppFamily) -> [SuiteTier] {

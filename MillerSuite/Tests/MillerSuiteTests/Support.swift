@@ -27,9 +27,10 @@ struct Signer {
     }
 
     func transaction(bundle: String = "org.example.ExampleUtil", product: String? = nil, tier: String = "suite",
-                     original: String = "1000", expires: Date, revoked: Date? = nil, env: String = "Production") -> String {
+                     original: String = "1000", expires: Date?, revoked: Date? = nil, env: String = "Production") -> String {
         var p: [String: Any] = ["bundleId": bundle, "productId": product ?? "\(bundle).suite.\(tier).yearly",
-                                "originalTransactionId": original, "expiresDate": expires.timeIntervalSince1970 * 1000, "environment": env]
+                                "originalTransactionId": original, "environment": env]
+        if let expires { p["expiresDate"] = expires.timeIntervalSince1970 * 1000 }
         if let revoked { p["revocationDate"] = revoked.timeIntervalSince1970 * 1000 }
         return jws(p)
     }

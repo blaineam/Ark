@@ -278,3 +278,80 @@ import Foundation
         #expect(suiteSavingsPercent(monthly: 0, yearly: 10) == nil)
     }
 }
+
+@Suite struct LifetimeTests {
+    let s = Signer()
+    let now = t0
+    func lifetimeTx(bundle: String = "org.example.ExampleUtil", original: String = "7000", env: String = "Production") -> String {
+        s.transaction(bundle: bundle, product: "\(bundle).suite.ultimate.lifetime", original: original, expires: nil, env: env)
+    }
+    func access(own: [SuiteJWSPair] = [], stores: [SuiteEntitlementStore], at: Date? = nil) -> SuiteAccess {
+        let when = at ?? now
+        return SuiteAccess(verifier: s.verifier(), stores: stores, own: StubOwn(pairs: own), catalog: testCatalog, clock: { when })
+    }
+
+    @Test func lifetimeProductIDIsUltimateOnly() {
+        let id = SuiteProductID(bundleID: "org.example.ExampleUtil", tier: .ultimate, period: .lifetime)
+        #expect(id.string == "org.example.ExampleUtil.suite.ultimate.lifetime")
+        #expect(SuiteProductID(bundleID: "org.example.Mi-Util", tier: .ultimate, period: .lifetime).string == "org.example.Mi_Util.suite.ultimate.lifetime")
+        #expect(SuiteProductID.parse(id.string) == id && id.isLifetime)
+        for bad in ["a.b.suite.suite.lifetime", "a.b.suite.playerwon.lifetime"] { #expect(SuiteProductID.parse(bad) == nil, "\(bad)") }
+        let ultimate = SuiteProductID.sellable(in: .utility).contains(.ultimate)
+        #expect(ultimate)
+    }
+
+    @Test func storefrontListsLifetimeForUltimateOnly() {
+        let ids = StoreKitSuiteSource.productIDs(bundleID: "org.example.ExampleUtil", family: .utility)
+        #expect(ids.contains("org.example.ExampleUtil.suite.ultimate.lifetime"))
+        #expect(!ids.contains { $0.hasSuffix(".suite.suite.lifetime") })
+        #expect(ids.count == 5)
+        #expect(StoreKitSuiteSource.productIDs(bundleID: "org.example.parlor", family: .game).count == 5)
+    }
+
+    @Test func aLifetimeHasNoExpiryAndCoversEverythingForever() async throws {
+        let a = access(own: [SuiteJWSPair(transaction: lifetimeTx(), renewal: nil)], stores: [InMemoryEntitlementStore()])
+        let e = try #require(await a.refresh())
+        #expect(e.isLifetime && e.tier == .ultimate && !e.willAutoRenew)
+        #expect(e.expiresAt == SuiteEntitlement.neverExpires)
+        let utility = await a.covers(bundleID: "org.example.ExampleUtil"), game = await a.covers(bundleID: "org.example.parlor")
+        #expect(utility && game)
+        #expect(e.isActive(at: now.addingTimeInterval(80 * 365 * day)))
+        #expect(!e.needsRefreshHint(at: now.addingTimeInterval(80 * 365 * day)))
+    }
+
+    @Test func lifetimeSurvivesTheRoundTripThroughAStore() async throws {
+        let store = InMemoryEntitlementStore()
+        _ = await access(own: [SuiteJWSPair(transaction: lifetimeTx(), renewal: nil)], stores: [store]).refresh()
+        let other = access(stores: [store], at: now.addingTimeInterval(20 * 365 * day))
+        let e = try #require(await other.refresh())
+        #expect(e.isLifetime)
+        let covers = await other.covers(bundleID: "org.example.Blip")
+        #expect(covers)
+    }
+
+    @Test func aLifetimeBeatsAnyLaterSubscription() async throws {
+        let sub = SuiteJWSPair(transaction: s.transaction(tier: "ultimate", original: "1", expires: now.addingTimeInterval(300 * day)), renewal: s.renewal(original: "1", renews: true))
+        let a = access(own: [sub, SuiteJWSPair(transaction: lifetimeTx(), renewal: nil)], stores: [InMemoryEntitlementStore()])
+        #expect(try #require(await a.refresh()).isLifetime)
+    }
+
+    @Test func refundedLifetimeAndWrongEnvironmentAndFakeExpiryAreRefused() throws {
+        let v = s.verifier()
+        let refunded = s.transaction(product: "org.example.ExampleUtil.suite.ultimate.lifetime", original: "9", expires: nil, revoked: now)
+        #expect(throws: SuiteError.self) { try v.verify(transactionJWS: refunded, renewalJWS: nil, at: now) }
+        #expect(throws: SuiteError.self) { try v.verify(transactionJWS: lifetimeTx(env: "Sandbox"), renewalJWS: nil, at: now) }
+        let withExpiry = s.transaction(product: "org.example.ExampleUtil.suite.ultimate.lifetime", expires: now.addingTimeInterval(day))
+        #expect(throws: SuiteError.self) { try v.verify(transactionJWS: withExpiry, renewalJWS: nil, at: now) }
+        let subNoExpiry = s.transaction(tier: "ultimate", expires: nil)
+        #expect(throws: SuiteError.self) { try v.verify(transactionJWS: subNoExpiry, renewalJWS: nil, at: now) }
+        let tampered = lifetimeTx().dropLast(3) + "AAA"
+        #expect(throws: SuiteError.self) { try v.verify(transactionJWS: String(tampered), renewalJWS: nil, at: now) }
+    }
+
+    @Test func scriptureAloneNeverCoveredEvenByLifetime() async throws {
+        let a = access(own: [SuiteJWSPair(transaction: lifetimeTx(), renewal: nil)], stores: [InMemoryEntitlementStore()])
+        _ = await a.refresh()
+        let covered = await a.covers(bundleID: "org.example.ScriptureAlone")
+        #expect(!covered)
+    }
+}
