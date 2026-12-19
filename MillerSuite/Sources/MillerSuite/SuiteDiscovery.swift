@@ -57,6 +57,13 @@ public struct SuiteNudgePolicy: Sendable {
         store.set(wins + 1, for: key("wins"))
     }
 
+    /// For apps that already know the running total (songs saved so far): raises the count to it, never lowers it. Safe to call every time
+    /// the screen that shows the nudge appears.
+    public func recordTotal(_ total: Int) {
+        guard !isClosed, total > wins else { return }
+        store.set(total, for: key("wins"))
+    }
+
     /// Whether the one gentle line may be on screen right now.
     public func shouldShow(unlocked: Bool) -> Bool {
         !unlocked && !isClosed && wins >= winsRequired

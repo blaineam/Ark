@@ -44,6 +44,15 @@ import Foundation
         #expect(b.shouldShow(unlocked: false))
     }
 
+    @Test func aRunningTotalOnlyRaisesTheCount() {
+        let p = policy(wins: 3)
+        p.recordTotal(2); #expect(!p.shouldShow(unlocked: false))
+        p.recordTotal(3); #expect(p.shouldShow(unlocked: false))
+        p.recordTotal(1); #expect(p.wins == 3)            // a delete never lowers it
+        p.close(); p.recordTotal(9)
+        #expect(!p.shouldShow(unlocked: false) && p.wins == 3)
+    }
+
     @Test func winsRequiredIsAtLeastOne() {
         let p = policy(wins: 0)
         #expect(!p.shouldShow(unlocked: false))
