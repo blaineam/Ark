@@ -131,6 +131,8 @@ public final class SuiteOfferCenter {
     public var isPresented = false
     /// Off for screenshots and UI tests.
     @ObservationIgnored public var isEnabled = true
+    /// The window the offer belongs in: the one used last. Fixed while the plans are up.
+    public private(set) var host: UUID?
 
     public let policy: SuiteOfferPolicy
     @ObservationIgnored private let ownership: @MainActor () async -> SuiteOwnership
@@ -151,6 +153,9 @@ public final class SuiteOfferCenter {
                 isBusy: @escaping @MainActor () -> Bool) {
         self.policy = policy; self.settle = settle; self.ownership = ownership; self.plansLoad = plansLoad; self.isBusy = isBusy
     }
+
+    /// A window with `.suiteOffer` came to the front.
+    func claim(_ id: UUID) { if !isPresented, host != id { host = id } }
 
     /// Something the app is for was finished.
     public func finishedSomething() {
@@ -251,10 +256,31 @@ public extension SuiteOfferCenter {
     var presentation: Binding<Bool> { Binding(get: { self.isPresented }, set: { self.isPresented = $0 }) }
 }
 
+private struct SuiteOfferHost<Plans: View>: ViewModifier {
+    let center: SuiteOfferCenter
+    let plans: () -> Plans
+    @State private var id = UUID()
+    @Environment(\.scenePhase) private var phase
+    #if os(macOS)
+    @Environment(\.controlActiveState) private var focus
+    #endif
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: Binding(get: { center.isPresented && center.host == id }, set: { center.isPresented = $0 }), content: plans)
+            .onAppear { center.claim(id) }
+            .onChange(of: phase) { _, now in if now == .active { center.claim(id) } }
+            #if os(macOS)
+            .onChange(of: focus) { _, now in if now == .key { center.claim(id) } }
+            #endif
+    }
+}
+
 public extension View {
-    /// Presents the app's own plans sheet when `center` offers it. Apply once, on the root screen.
+    /// Presents the app's own plans sheet when `center` offers it. Apply once, on the root screen of a window; with several windows open,
+    /// only the one used last shows it.
     func suiteOffer<Plans: View>(_ center: SuiteOfferCenter, @ViewBuilder plans: @escaping () -> Plans) -> some View {
-        sheet(isPresented: center.presentation, content: plans)
+        modifier(SuiteOfferHost(center: center, plans: plans))
     }
 }
 #endif
