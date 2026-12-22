@@ -282,6 +282,18 @@ import Foundation
         #expect(!g("1.0", Date(timeIntervalSince1970: 0), .sandbox)); #expect(!g("1.0", Date(timeIntervalSince1970: 0), .xcode))
     }
 
+    @Test func everyBuyerCountsWhileTheDownloadHasAPrice() {
+        let since = Date(timeIntervalSince1970: 1_800_000_000)
+        let cut = SuiteGrandfather.Cutoff(firstFreeBuild: 40, firstFreeMacVersion: "2.10", freeSince: since, stillPaid: true)
+        func g(_ v: String?, _ env: SuiteGrandfather.Environment) -> Bool {
+            SuiteGrandfather.isGrandfathered(originalAppVersion: v, originalPurchaseDate: since.addingTimeInterval(86_400), environment: env, cutoff: cut)
+        }
+        #expect(g("41", .production)); #expect(g("2.11", .production)); #expect(g(nil, .production))
+        // TestFlight and App Review still meet the paywall on a fresh install.
+        #expect(!g("1.0", .sandbox)); #expect(!g("1.0", .xcode))
+        #expect(!SuiteGrandfather.testerHadAppBefore(appDataCreated: since.addingTimeInterval(1), environment: .sandbox, cutoff: cut))
+    }
+
     @Test func testersWhoHadTheAppBeforeKeepIt() {
         let since = Date(timeIntervalSince1970: 1_800_000_000)
         let cut = SuiteGrandfather.Cutoff(firstFreeBuild: 40, freeSince: since)

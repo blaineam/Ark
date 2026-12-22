@@ -20,8 +20,12 @@ public enum SuiteGrandfather {
         public var firstFreeMacVersion: String?
         /// The moment the app stopped costing money to download. Anyone whose original purchase is earlier paid.
         public var freeSince: Date?
-        public init(firstFreeBuild: Int? = nil, firstFreeMacVersion: String? = nil, freeSince: Date? = nil) {
-            self.firstFreeBuild = firstFreeBuild; self.firstFreeMacVersion = firstFreeMacVersion; self.freeSince = freeSince
+        /// The download still has a price, so everyone with an App Store purchase paid, whatever its version or date.
+        /// Turn this off in the same release that makes the download free, with `freeSince` set to that moment.
+        public var stillPaid: Bool
+        public init(firstFreeBuild: Int? = nil, firstFreeMacVersion: String? = nil, freeSince: Date? = nil, stillPaid: Bool = false) {
+            self.firstFreeBuild = firstFreeBuild; self.firstFreeMacVersion = firstFreeMacVersion
+            self.freeSince = freeSince; self.stillPaid = stillPaid
         }
     }
 
@@ -34,6 +38,7 @@ public enum SuiteGrandfather {
     public static func isGrandfathered(originalAppVersion: String?, originalPurchaseDate: Date? = nil,
                                        environment: Environment, cutoff: Cutoff) -> Bool {
         guard environment == .production else { return false }
+        if cutoff.stillPaid { return true }
         if let bought = originalPurchaseDate, let since = cutoff.freeSince, bought < since { return true }
         guard let original = originalAppVersion?.trimmingCharacters(in: .whitespaces), !original.isEmpty,
               original.allSatisfy({ ("0"..."9").contains($0) || $0 == "." }) else { return false }
