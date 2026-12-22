@@ -185,7 +185,10 @@ public final class SuiteOfferCenter {
     /// The person began something: an offer still on its way is dropped.
     public func startedSomething() { pending?.cancel() }
 
-    /// The plans were opened by a tap.
+    /// Opens the plans by a tap, from any menu or settings row, in the window used last.
+    public func open() { plansOpened(); isPresented = true }
+
+    /// The plans were opened by a tap on a sheet of the app's own.
     public func plansOpened() { startedSomething(); if isEnabled, !isPresented { policy.recordSeen() } }
 
     /// Ask before requesting a review.
@@ -205,9 +208,20 @@ import AppKit
 /// Whether the app's window is free: in front, no sheet, alert or menu over it, and nobody typing.
 @MainActor
 public enum SuiteScreen {
+    /// The app is the one being used.
+    public static var isFront: Bool {
+        #if os(macOS)
+        return NSApp.isActive
+        #elseif os(watchOS)
+        return true
+        #else
+        return UIApplication.shared.applicationState == .active
+        #endif
+    }
+
     public static var isClear: Bool {
         #if os(macOS)
-        guard NSApp.isActive, NSApp.modalWindow == nil, let window = NSApp.keyWindow, window.attachedSheet == nil else { return false }
+        guard isFront, NSApp.modalWindow == nil, let window = NSApp.keyWindow, window.attachedSheet == nil else { return false }
         // A text field usually keeps the focus on a Mac, so recent typing is the sign, not the focus.
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 3
         #elseif os(watchOS)
@@ -242,12 +256,13 @@ extension SuiteOwnership {
 }
 
 extension SuiteOfferCenter {
-    /// The usual wiring: any of `productIDs` on sale, and a clear screen.
+    /// The usual wiring: any of `productIDs` on sale, and a clear screen (`screenIsClear` for an app whose panel is always up).
     public convenience init(policy: SuiteOfferPolicy, productIDs: [String], isBusy: @escaping @MainActor () -> Bool = { false },
+                            screenIsClear: @escaping @MainActor () -> Bool = { SuiteScreen.isClear },
                             ownership: @escaping @MainActor () async -> SuiteOwnership) {
         self.init(policy: policy, ownership: ownership,
                   plansLoad: { ((try? await Product.products(for: productIDs)) ?? []).isEmpty == false },
-                  isBusy: { isBusy() || !SuiteScreen.isClear })
+                  isBusy: { isBusy() || !screenIsClear() })
     }
 }
 

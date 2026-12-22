@@ -197,6 +197,13 @@ private final class Clock: @unchecked Sendable {
         #expect(!c.mayAskForReview)
     }
 
+    @Test func aTapOpensThePlansAtAnyTimeAndUsesUpNoOffer() {
+        let c = center(earned: false)
+        c.open()
+        #expect(c.isPresented && c.policy.offers == 0)
+        #expect(!c.mayAskForReview)
+    }
+
     @Test func theWindowUsedLastShowsItAndKeepsIt() async {
         let c = center(), first = UUID(), second = UUID()
         c.claim(first); c.claim(second); c.finishedSomething()
