@@ -5,7 +5,8 @@ import Foundation
 //   1. Paid features show in place, where they would be used, with a small badge; a tap opens a short sheet about the upgrade.
 //   2. One gentle, dismissible line after a real win (for example a third saved song). Closing it ends it for good.
 //   3. An always-there row at the top of Settings, for the curious.
-//   4. No pop-ups: nothing at launch, nothing on a timer, no repeated prompts.
+//   4. Nothing at launch and nothing on a timer. Since 2026-12-22 the plans are also offered, rarely, to people who use the app a lot:
+//      see SuiteOffer.swift.
 // The rules live in `SuiteNudgePolicy` (pure, tested). The views below are thin.
 
 /// Where a nudge's progress is kept. Defaults to the app's own `UserDefaults`; tests use `SuiteMemoryNudgeStore`.

@@ -1,0 +1,205 @@
+import Testing
+import Foundation
+@testable import MillerSuite
+
+private final class Clock: @unchecked Sendable {
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+    var reviewAt: Date?
+    func pass(days: Double) { now += days * 86_400 }
+}
+
+@Suite struct OfferPolicyTests {
+    private let clock = Clock()
+    private let store = SuiteMemoryNudgeStore()
+    private func policy(_ rules: SuiteOfferRules = .utility, app: String = "org.example.App") -> SuiteOfferPolicy {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return SuiteOfferPolicy(appID: app, rules: rules, store: store, calendar: calendar,
+                                lastReviewRequest: { [clock] in clock.reviewAt }, now: { [clock] in clock.now })
+    }
+    /// `wins` a day for `days` days, ending on the last of them.
+    private func use(_ p: SuiteOfferPolicy, days: Int, wins: Int) {
+        for d in 0..<days { if d > 0 { clock.pass(days: 1) }; for _ in 0..<wins { p.recordWin() } }
+    }
+
+    @Test func aNewPersonIsLeftAlone() {
+        let p = policy()
+        #expect(p.decision(.notPaid) == .notEnoughUse)
+        use(p, days: 1, wins: 50)                                   // one busy day is not a habit
+        #expect(p.decision(.notPaid) == .notEnoughUse)
+    }
+
+    @Test func daysAloneAreNotEnough() {
+        let p = policy()
+        use(p, days: 4, wins: 1)
+        #expect(p.daysOfUse == 4 && p.decision(.notPaid) == .notEnoughUse)
+        p.recordWin()
+        #expect(p.decision(.notPaid) == .show)
+    }
+
+    @Test func neverToSomeoneWhoPaidOrMightHave() {
+        let p = policy()
+        use(p, days: 10, wins: 10)
+        #expect(p.decision(.paid) == .alreadyPaid)
+        #expect(p.decision(.unknown) == .ownershipUnknown)
+        #expect(p.decision(.notPaid) == .show)
+    }
+
+    @Test func threeOffersInAllFurtherApartEachTime() {
+        let p = policy()
+        use(p, days: 3, wins: 2)
+        #expect(p.decision(.notPaid) == .show); p.recordOffer()
+        #expect(p.decision(.notPaid) == .seenRecently)
+        clock.pass(days: 31); #expect(p.decision(.notPaid) == .seenRecently)     // time alone does not bring it back
+        use(p, days: 1, wins: 10); #expect(p.decision(.notPaid) == .show); p.recordOffer()
+        clock.pass(days: 60); use(p, days: 1, wins: 10); #expect(p.decision(.notPaid) == .seenRecently)
+        clock.pass(days: 31); #expect(p.decision(.notPaid) == .show); p.recordOffer()
+        clock.pass(days: 4_000); use(p, days: 5, wins: 100)
+        #expect(p.decision(.notPaid) == .offeredEnough)
+    }
+
+    @Test func lookingAtThePlansYourselfStartsTheWaitButUsesUpNoOffer() {
+        let p = policy()
+        use(p, days: 3, wins: 5)
+        p.recordSeen()
+        #expect(p.decision(.notPaid) == .seenRecently && p.offers == 0)
+        clock.pass(days: 30); use(p, days: 1, wins: 10)
+        #expect(p.decision(.notPaid) == .show)
+    }
+
+    @Test func neverNearAReviewRequestInEitherDirection() {
+        let p = policy()
+        use(p, days: 3, wins: 5)
+        #expect(p.mayAskForReview)
+        clock.reviewAt = clock.now
+        #expect(p.decision(.notPaid) == .nearReview)
+        clock.pass(days: 6.9); #expect(p.decision(.notPaid) == .nearReview)
+        clock.pass(days: 0.2); #expect(p.decision(.notPaid) == .show)
+        p.recordOffer()
+        #expect(!p.mayAskForReview)
+        clock.pass(days: 7); #expect(p.mayAskForReview)
+    }
+
+    @Test func aClockSetBackNeverBringsItEarlier() {
+        let p = policy()
+        use(p, days: 3, wins: 5); p.recordOffer()
+        clock.pass(days: -400); use(p, days: 1, wins: 50)
+        #expect(p.decision(.notPaid) == .seenRecently)
+        #expect(!p.mayAskForReview)
+    }
+
+    @Test func progressSurvivesARelaunchAndStaysPerApp() {
+        use(policy(), days: 3, wins: 5)
+        #expect(policy().decision(.notPaid) == .show)
+        #expect(policy(app: "org.example.Other").decision(.notPaid) == .notEnoughUse)
+    }
+
+    @Test func readsTheDateEitherRatingManagerKeeps() {
+        let defaults = UserDefaults(suiteName: "SuiteOfferTests.\(UUID().uuidString)")!
+        #expect(SuiteReviewRecord.last(defaults) == nil)
+        let early = Date(timeIntervalSince1970: 1_700_000_000), late = early + 86_400
+        defaults.set(late, forKey: SuiteReviewRecord.keys[0]); #expect(SuiteReviewRecord.last(defaults) == late)
+        defaults.set(early, forKey: SuiteReviewRecord.keys[1]); #expect(SuiteReviewRecord.last(defaults) == late)
+    }
+
+    @Test func gamesNeedMoreRounds() {
+        let p = policy(.game)
+        use(p, days: 3, wins: 3); #expect(p.decision(.notPaid) == .notEnoughUse)
+        p.recordWin(); #expect(p.decision(.notPaid) == .show)
+    }
+
+    @Test func anAppThatNeverRepeatsOffersOnce() {
+        let p = policy(.init(daysOfUse: 1, wins: 1, repeats: []))
+        p.recordWin(); p.recordSeen(); #expect(p.decision(.notPaid) == .seenRecently)
+        clock.pass(days: 30); #expect(p.decision(.notPaid) == .show); p.recordOffer()
+        clock.pass(days: 400); #expect(p.decision(.notPaid) == .offeredEnough)
+    }
+}
+
+@MainActor @Suite struct OfferCenterTests {
+    @MainActor final class World { var owns = SuiteOwnership.notPaid; var busy = false; var sells = true; var asked = 0 }
+    private let world = World()
+
+    private func center(earned: Bool = true, settle: Duration = .zero) -> SuiteOfferCenter {
+        let p = SuiteOfferPolicy(appID: "org.example.App", rules: .init(daysOfUse: 1, wins: earned ? 1 : 99), store: SuiteMemoryNudgeStore(),
+                                 lastReviewRequest: { nil })
+        let w = world
+        return SuiteOfferCenter(policy: p, settle: settle, ownership: { w.asked += 1; return w.owns }, plansLoad: { w.sells }, isBusy: { w.busy })
+    }
+
+    @Test func offersAtACalmMomentAfterFinishedWork() async {
+        let c = center()
+        c.finishedSomething()
+        #expect(!c.isPresented)                                     // finishing alone shows nothing
+        await c.calmMoment()?.value
+        #expect(c.isPresented && c.policy.offers == 1)
+    }
+
+    @Test func nothingAtLaunchHoweverMuchUseThereWasBefore() async {
+        let c = center()
+        c.policy.recordWin()                                        // earned in an earlier session
+        #expect(c.calmMoment() == nil)
+        #expect(!c.isPresented && world.asked == 0)
+    }
+
+    @Test func neverToSomeoneWhoPaidOrMightHave() async {
+        for owns in [SuiteOwnership.paid, .unknown] {
+            world.owns = owns
+            let c = center(); c.finishedSomething()
+            await c.calmMoment()?.value
+            #expect(!c.isPresented && c.policy.offers == 0)
+        }
+    }
+
+    @Test func neverOverWorkInProgress() async {
+        world.busy = true
+        let c = center(); c.finishedSomething()
+        await c.calmMoment()?.value
+        #expect(!c.isPresented && c.policy.offers == 0)
+        world.busy = false                                          // the offer was not used up
+        await c.calmMoment()?.value
+        #expect(c.isPresented)
+    }
+
+    @Test func startingSomethingDropsAnOfferOnItsWay() async {
+        let c = center(settle: .seconds(30)); c.finishedSomething()
+        let offer = c.calmMoment()
+        #expect(offer != nil)
+        await Task.yield()
+        c.startedSomething()
+        await offer?.value
+        #expect(!c.isPresented && c.policy.offers == 0)
+    }
+
+    @Test func neverAnEmptySheet() async {
+        world.sells = false
+        let c = center(); c.finishedSomething()
+        await c.calmMoment()?.value
+        #expect(!c.isPresented && c.policy.offers == 0)
+    }
+
+    @Test func closingItKeepsItClosed() async {
+        let c = center(); c.finishedSomething()
+        await c.calmMoment()?.value
+        c.isPresented = false
+        c.finishedSomething()
+        #expect(c.calmMoment() == nil && !c.isPresented)
+    }
+
+    @Test func noReviewRequestWhileAnOfferIsUpOrRecent() async {
+        let c = center(); c.finishedSomething()
+        #expect(c.mayAskForReview)
+        let offer = c.calmMoment()
+        #expect(!c.mayAskForReview)
+        await offer?.value
+        #expect(!c.mayAskForReview)
+        c.isPresented = false
+        #expect(!c.mayAskForReview)
+    }
+
+    @Test func offForScreenshots() async {
+        let c = center(); c.isEnabled = false
+        c.finishedSomething()
+        #expect(c.calmMoment() == nil && c.policy.wins == 0)
+    }
+}
