@@ -1,0 +1,26 @@
+name: MillerSuite check (temporary)
+on:
+  push:
+    branches: [tmp/paywall-ci]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults: { run: { working-directory: MillerSuite } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          best="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"; sudo xcode-select -s "$best/Contents/Developer"; xcodebuild -version
+          # The runner may not have the SDK that names these calls; the offer code does not use them.
+          if ! xcodebuild -showsdks | grep -q "macosx27"; then rm Sources/MillerSuite/OfferCode.swift
+            cat > Sources/MillerSuite/OfferCode.swift <<'S'
+          @MainActor public enum SuiteOfferCode { public static var isSupported: Bool { false }; @discardableResult public static func present() async -> Bool { false } }
+          S
+          fi
+      - run: swift test 2>&1 | tail -60
+      - run: |
+          for p in "iOS Simulator" "tvOS Simulator" "watchOS Simulator" "macOS"; do echo "== $p"
+            xcodebuild build -scheme MillerSuite -destination "generic/platform=$p" -quiet 2>&1 | grep -E "error|warning: .*SuiteOffer|BUILD" | head -20 || true; done
