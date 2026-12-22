@@ -197,6 +197,17 @@ private final class Clock: @unchecked Sendable {
         #expect(!c.mayAskForReview)
     }
 
+    @Test func theWindowUsedLastShowsItAndKeepsIt() async {
+        let c = center(), first = UUID(), second = UUID()
+        c.claim(first); c.claim(second); c.finishedSomething()
+        await c.calmMoment()?.value
+        #expect(c.host == second)
+        c.claim(first)
+        #expect(c.host == second)
+        c.isPresented = false; c.claim(first)
+        #expect(c.host == first)
+    }
+
     @Test func offForScreenshots() async {
         let c = center(); c.isEnabled = false
         c.finishedSomething()
