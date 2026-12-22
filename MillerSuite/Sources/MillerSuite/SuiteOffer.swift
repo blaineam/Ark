@@ -223,6 +223,19 @@ public enum SuiteScreen {
     #endif
 }
 
+extension SuiteOwnership {
+    /// A fresh answer. `alreadyPaid` is the app's own (an earlier buyer, the Suite, a licence); on top of it any purchase made in this app counts,
+    /// and an unreadable App Store record is `.unknown`, never a no.
+    public static func check(alreadyPaid: Bool) async -> SuiteOwnership {
+        if alreadyPaid { return .paid }
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let bought) = result, bought.revocationDate == nil { return .paid }
+        }
+        guard case .verified? = try? await AppTransaction.shared else { return .unknown }
+        return .notPaid
+    }
+}
+
 extension SuiteOfferCenter {
     /// The usual wiring: any of `productIDs` on sale, and a clear screen.
     public convenience init(policy: SuiteOfferPolicy, productIDs: [String], isBusy: @escaping @MainActor () -> Bool = { false },
@@ -233,10 +246,15 @@ extension SuiteOfferCenter {
     }
 }
 
+public extension SuiteOfferCenter {
+    /// For a plans sheet that closes itself through a binding.
+    var presentation: Binding<Bool> { Binding(get: { self.isPresented }, set: { self.isPresented = $0 }) }
+}
+
 public extension View {
     /// Presents the app's own plans sheet when `center` offers it. Apply once, on the root screen.
     func suiteOffer<Plans: View>(_ center: SuiteOfferCenter, @ViewBuilder plans: @escaping () -> Plans) -> some View {
-        sheet(isPresented: Binding(get: { center.isPresented }, set: { center.isPresented = $0 }), content: plans)
+        sheet(isPresented: center.presentation, content: plans)
     }
 }
 #endif
