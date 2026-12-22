@@ -83,6 +83,8 @@ public enum SuiteDiscoveryCopy {
         String(format: text("nudge", "Enjoying %1$@? %2$@ adds optional extras whenever you want them."), appName, planName)
     }
     public static func learnMore(planName: String) -> String { String(format: text("learnMore", "See %@"), planName) }
+    /// The plain row or menu item that opens the plans.
+    public static func plans() -> String { text("plans", "Plans") }
     public static func dismiss() -> String { text("dismiss", "Dismiss") }
     public static func lockedHint(planName: String) -> String { String(format: text("lockedHint", "Part of %@. Double-tap to learn more."), planName) }
 
