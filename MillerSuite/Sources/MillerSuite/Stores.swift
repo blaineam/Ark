@@ -80,19 +80,26 @@ public struct CloudKitEntitlementStore: SuiteEntitlementStore {
     /// `CKContainer(identifier:)` traps when the container is not in the app's entitlements, so apps pass the same build flag that adds the
     /// entitlement. On macOS the entitlement is also read from the signed binary, so a missing one disables the store on its own.
     public init(containerID: String, enabled: Bool = true) {
-        self.containerID = containerID
-        self.enabled = enabled && CloudKitEntitlementStore.isProvisioned(containerID)
+        self.init(containerID: containerID, enabled: enabled, isProvisioned: CloudKitEntitlementStore.isProvisioned)
     }
 
-    /// False only when it can be proven that the container is missing from this build's entitlements (macOS). iOS has no public way to read
-    /// them at run time, so it answers true there and relies on `enabled`.
+    /// `isProvisioned` is asked once, here, so tests can stand in for the platform check.
+    init(containerID: String, enabled: Bool, isProvisioned: (String) -> Bool) {
+        self.containerID = containerID
+        self.enabled = enabled && isProvisioned(containerID)
+    }
+
+    /// False when the container is missing from this build's entitlements. macOS reads the entitlement from the signed binary. Elsewhere
+    /// there is no public way to read entitlements, so ask the system for the container: it answers nil, never traps, when the build does not
+    /// carry it (TestFlight KeyStone 1.0.3 (74) crashed at launch on exactly this). The same nil can also mean iCloud Drive is off or the
+    /// user is signed out; the store then stays inert and the keychain store still answers.
     static func isProvisioned(_ containerID: String) -> Bool {
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
               let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-container-identifiers" as CFString, nil) else { return false }
         return (value as? [String])?.contains(containerID) ?? false
         #else
-        return true
+        return FileManager.default.url(forUbiquityContainerIdentifier: containerID) != nil
         #endif
     }
 
