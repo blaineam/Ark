@@ -111,7 +111,7 @@ fn active_panel_min_side(displays: &str) -> Option<f64> {
             continue;
         }
         let r = blk.split("nativeSize: (").nth(1)?;
-        let mut it = r.split(|c| c == ',' || c == ')').map(|x| x.trim().parse::<f64>());
+        let mut it = r.split([',', ')']).map(|x| x.trim().parse::<f64>());
         let (a, b) = (it.next()?.ok()?, it.next()?.ok()?);
         return Some(a.min(b));
     }

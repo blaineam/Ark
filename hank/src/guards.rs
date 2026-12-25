@@ -338,6 +338,7 @@ mod tests {
     use super::*;
 
     /// A white iPhone-sized frame with a black pill `wide` (a fraction of the width) across the top centre.
+    #[cfg(target_os = "macos")]
     fn pill(wide: f64) -> Vec<u8> {
         let (w, h) = (440usize, 956usize);
         let half = (w as f64 * wide / 2.0) as usize;
