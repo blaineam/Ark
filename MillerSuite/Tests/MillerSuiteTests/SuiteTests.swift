@@ -249,13 +249,62 @@ import Foundation
 
     @Test func grandfatherByOriginalPurchase() {
         let cut = SuiteGrandfather.Cutoff(firstFreeBuild: 40, firstFreeMacVersion: "2.10")
-        func g(_ v: String?, _ env: SuiteGrandfather.Environment = .production, mac: Bool = false) -> Bool {
-            SuiteGrandfather.isGrandfathered(originalAppVersion: v, environment: env, onMac: mac, cutoff: cut)
+        func g(_ v: String?, _ env: SuiteGrandfather.Environment = .production) -> Bool {
+            SuiteGrandfather.isGrandfathered(originalAppVersion: v, environment: env, cutoff: cut)
         }
-        #expect(g("39")); #expect(!g("40")); #expect(!g("41")); #expect(!g(nil)); #expect(!g("abc"))
-        #expect(!g("1", .sandbox)); #expect(!g("1", .xcode))
-        #expect(g("2.9", mac: true)); #expect(!g("2.10", mac: true)); #expect(!g("2.11", mac: true))
-        #expect(!SuiteGrandfather.isGrandfathered(originalAppVersion: "1", environment: .production, onMac: false, cutoff: .init()))
+        #expect(g("39")); #expect(!g("40")); #expect(!g("41")); #expect(!g(nil)); #expect(!g("abc")); #expect(!g(""))
+        #expect(!g("1", .sandbox)); #expect(!g("1.0", .sandbox)); #expect(!g("1", .xcode))
+        #expect(g("2.9")); #expect(!g("2.10")); #expect(!g("2.11")); #expect(!g("2.9b"))
+        #expect(!SuiteGrandfather.isGrandfathered(originalAppVersion: "1", environment: .production, cutoff: .init()))
+        #expect(!SuiteGrandfather.isGrandfathered(originalAppVersion: "1.0", environment: .production, cutoff: .init(firstFreeBuild: 40)))
+    }
+
+    /// One purchase covers iPhone and Mac, so a phone can see a Mac version and a Mac can see a phone build.
+    @Test func grandfatherWhenBoughtOnTheOtherPlatform() {
+        let cut = SuiteGrandfather.Cutoff(firstFreeBuild: 781, firstFreeMacVersion: "7.6.0")
+        func g(_ v: String) -> Bool { SuiteGrandfather.isGrandfathered(originalAppVersion: v, environment: .production, cutoff: cut) }
+        for paid in ["12", "126", "780", "1.0.1", "5.12.0", "7.5.2"] { #expect(g(paid), "\(paid)") }
+        for free in ["781", "785", "7.6.0", "7.10.0", "8.0"] { #expect(!g(free), "\(free)") }
+    }
+
+    @Test func grandfatherByPurchaseDate() {
+        let since = Date(timeIntervalSince1970: 1_800_000_000)
+        let cut = SuiteGrandfather.Cutoff(firstFreeBuild: 40, firstFreeMacVersion: "2.10", freeSince: since)
+        func g(_ v: String?, _ date: Date?, _ env: SuiteGrandfather.Environment = .production) -> Bool {
+            SuiteGrandfather.isGrandfathered(originalAppVersion: v, originalPurchaseDate: date, environment: env, cutoff: cut)
+        }
+        // Paid, but the version says nothing useful (or is already the first freemium build).
+        #expect(g("40", since.addingTimeInterval(-1))); #expect(g(nil, since.addingTimeInterval(-1)))
+        #expect(!g("40", since)); #expect(!g("41", since.addingTimeInterval(60))); #expect(!g(nil, nil))
+        // An old version is still enough by itself.
+        #expect(g("39", since.addingTimeInterval(60)))
+        // Sandbox dates are placeholders.
+        #expect(!g("1.0", Date(timeIntervalSince1970: 0), .sandbox)); #expect(!g("1.0", Date(timeIntervalSince1970: 0), .xcode))
+    }
+
+    @Test func everyBuyerCountsWhileTheDownloadHasAPrice() {
+        let since = Date(timeIntervalSince1970: 1_800_000_000)
+        let cut = SuiteGrandfather.Cutoff(firstFreeBuild: 40, firstFreeMacVersion: "2.10", freeSince: since, stillPaid: true)
+        func g(_ v: String?, _ env: SuiteGrandfather.Environment) -> Bool {
+            SuiteGrandfather.isGrandfathered(originalAppVersion: v, originalPurchaseDate: since.addingTimeInterval(86_400), environment: env, cutoff: cut)
+        }
+        #expect(g("41", .production)); #expect(g("2.11", .production)); #expect(g(nil, .production))
+        // TestFlight and App Review still meet the paywall on a fresh install.
+        #expect(!g("1.0", .sandbox)); #expect(!g("1.0", .xcode))
+        #expect(!SuiteGrandfather.testerHadAppBefore(appDataCreated: since.addingTimeInterval(1), environment: .sandbox, cutoff: cut))
+    }
+
+    @Test func testersWhoHadTheAppBeforeKeepIt() {
+        let since = Date(timeIntervalSince1970: 1_800_000_000)
+        let cut = SuiteGrandfather.Cutoff(firstFreeBuild: 40, freeSince: since)
+        func t(_ made: Date?, _ env: SuiteGrandfather.Environment = .sandbox, _ c: SuiteGrandfather.Cutoff? = nil) -> Bool {
+            SuiteGrandfather.testerHadAppBefore(appDataCreated: made, environment: env, cutoff: c ?? cut)
+        }
+        #expect(t(since.addingTimeInterval(-1)))
+        #expect(!t(since)); #expect(!t(nil))                                   // fresh install (App Review): paywall
+        #expect(!t(since.addingTimeInterval(-1), .production))                // never decides for App Store installs
+        #expect(!t(since.addingTimeInterval(-1), .xcode))
+        #expect(!t(since.addingTimeInterval(-1), .sandbox, .init(firstFreeBuild: 40)))
     }
 
     @Test func themesRefuseYellowGoldAmber() {

@@ -134,8 +134,14 @@ public final class SuitePaywallModel {
 
     public func restore() async {
         busy = true; defer { busy = false }
-        do { try await AppStore.sync(); await onPurchased?(); message = "Purchases restored." }
-        catch { message = "Could not restore purchases." }
+        do {
+            try await AppStore.sync()
+            // Buying the app itself, before it went free, is also a purchase to restore. Only ask Apple again when
+            // this device has no readable record of it.
+            if case .verified? = try? await AppTransaction.shared {} else { _ = try? await AppTransaction.refresh() }
+            await onPurchased?()
+            message = "Purchases restored."
+        } catch { message = "Could not restore purchases." }
     }
 }
 

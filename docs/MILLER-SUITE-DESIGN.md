@@ -128,10 +128,28 @@ where its paid features live.
 2. One gentle, dismissible line after a real win, such as the third saved song (`SuiteNudgeLine`, `SuiteNudgePolicy`). Closing it, or following
    it, ends it for good. It is never shown to someone who already has the paid features.
 3. An always-there row at the top of Settings, or the app's nearest equivalent (`SuitePlusRow`).
-4. No pop-ups: nothing at launch, nothing on a timer, no repeated prompts.
+4. Nothing at launch and nothing on a timer. (The original "no pop-ups" was replaced on 2026-12-22, see the next section.)
 
 The policy is pure and tested (`DiscoveryTests`); views carry no prices (StoreKit supplies them in the sheet). Strings are in nine locales,
 machine-written and marked `needs_review`.
+
+## Offering the plans to engaged people (owner, 2026-12-22)
+
+"Like the ask for review it should gauge user engagement and present it if they are using the app enough." `SuiteOffer.swift` holds one rule for
+every app: `SuiteOfferPolicy` decides (pure), `SuiteOfferCenter` waits for the calm moment, `.suiteOffer` presents the app's own plans sheet.
+
+- **Earned:** something finished on 3 different days and 5 finished things in all (10 rounds in a game).
+- **Rare:** 3 offers in all. The second waits 30 days and 10 more finished things, the third 90 days and 10 more (20 in a game). Opening the
+  plans by hand, or through a locked feature, starts the same wait and uses up no offer.
+- **Never to someone who paid**, and never when the purchase record could not be read (`SuiteOwnership.unknown`).
+- **Never mid-task:** only at a moment the app names (`calmMoment()`), after something was finished in the same session, with a clear screen and
+  nobody typing. Work that starts meanwhile drops the offer without using it up.
+- **Never within 7 days of a review request**, in either direction (`mayAskForReview`; the request's date is
+  read from the app's rating manager, `SuiteReviewRecord`).
+- **Never an empty sheet:** nothing is offered while the App Store lists no product.
+
+Each app calls `finishedSomething()` on its success path, `calmMoment()` when the person is between things, and `plansOpened()` where a tap
+opens the plans. Every app also keeps a plain "Plans" row in Settings or its nearest equivalent.
 
 ## What stays out of scope
 
