@@ -1,6 +1,6 @@
 #!/bin/sh
-# Writes the plans-offer rule as one Swift file, for apps that sell something of their own and do not use this package
-# (DeepSi, Haven, Mi Speaks, SightQuick, SnapEye). The rule and its tests live here; the copies are never edited.
+# Writes the plans-offer rule as one Swift file, for apps that sell something of their own and do not use this package.
+# The rule and its tests live here; the copies are never edited.
 # Usage: MillerSuite/scripts/export-offer.sh <destination, e.g. App/SuiteOffer.swift>
 set -eu
 DST="${1:?usage: export-offer.sh <destination.swift>}"
