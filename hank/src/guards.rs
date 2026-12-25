@@ -155,8 +155,10 @@ fn quarter_bmp(png: &[u8], tag: &str) -> Result<Vec<u8>> {
     Ok(bytes?)
 }
 
-/// True when the top-centre of an iPhone frame holds a solid black pill (a live Dynamic Island):
-/// more than a quarter of the box (36%..64% of the width, 2%..11% of the width down) is pure black.
+/// True when the top of an iPhone frame holds a live Dynamic Island: a solid black pill wider than the
+/// island itself. More than a quarter of the centre box (36%..64% of the width, 2%..11% of the width down)
+/// and of a box beside it (28%..34% or 66%..72%) is pure black. The idle island (at most 29% of the width)
+/// is part of the hardware and some simulator screenshots draw it, so the centre alone says nothing.
 pub fn island_visible(png: &[u8]) -> Result<bool> {
     let bmp = quarter_bmp(png, "island")?;
     if bmp.len() < 54 || &bmp[0..2] != b"BM" {
@@ -170,21 +172,24 @@ pub fn island_visible(png: &[u8]) -> Result<bool> {
     let (w, bottom_up, bytes) = (w as usize, h > 0, bpp / 8);
     let h = h.unsigned_abs() as usize;
     let stride = (w * bpp / 8).div_ceil(4) * 4;
-    let (x0, x1, y0, y1) = ((w as f64 * 0.36) as usize, (w as f64 * 0.64) as usize, (w as f64 * 0.02) as usize, ((w as f64 * 0.11) as usize).min(h));
-    let (mut black, mut total) = (0usize, 0usize);
-    for y in y0..y1 {
-        let row = if bottom_up { h - 1 - y } else { y };
-        for x in x0..x1 {
-            let o = off + row * stride + x * bytes;
-            if o + 2 < bmp.len() {
-                total += 1;
-                if bmp[o] == 0 && bmp[o + 1] == 0 && bmp[o + 2] == 0 {
-                    black += 1;
+    let (y0, y1) = ((w as f64 * 0.02) as usize, ((w as f64 * 0.11) as usize).min(h));
+    let solid = |from: f64, to: f64| {
+        let (mut black, mut total) = (0usize, 0usize);
+        for y in y0..y1 {
+            let row = if bottom_up { h - 1 - y } else { y };
+            for x in (w as f64 * from) as usize..(w as f64 * to) as usize {
+                let o = off + row * stride + x * bytes;
+                if o + 2 < bmp.len() {
+                    total += 1;
+                    if bmp[o] == 0 && bmp[o + 1] == 0 && bmp[o + 2] == 0 {
+                        black += 1;
+                    }
                 }
             }
         }
-    }
-    Ok(total > 0 && black * 4 > total)
+        total > 0 && black * 4 > total
+    };
+    Ok(solid(0.36, 0.64) && (solid(0.28, 0.34) || solid(0.66, 0.72)))
 }
 
 pub struct Settle {
@@ -331,6 +336,34 @@ pub fn medoid(frames: &[Vec<u8>]) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A white iPhone-sized frame with a black pill `wide` (a fraction of the width) across the top centre.
+    fn pill(wide: f64) -> Vec<u8> {
+        let (w, h) = (440usize, 956usize);
+        let half = (w as f64 * wide / 2.0) as usize;
+        let mut data = bmp(w, h, |x, y| if y >= h - 47 && y < h - 10 && x + half >= w / 2 && x < w / 2 + half { [0, 0, 0] } else { [255, 255, 255] });
+        // sips needs the header fields the in-memory parser ignores: file size, header size, one plane
+        let len = data.len() as u32;
+        data[2..6].copy_from_slice(&len.to_le_bytes());
+        data[14..18].copy_from_slice(&40u32.to_le_bytes());
+        data[26..28].copy_from_slice(&1u16.to_le_bytes());
+        let dir = std::env::temp_dir().join(format!("hank-pill-{}-{}", std::process::id(), (wide * 1000.0) as u32));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, png) = (dir.join("f.bmp"), dir.join("f.png"));
+        std::fs::write(&src, data).unwrap();
+        assert!(std::process::Command::new("sips").args(["-s", "format", "png"]).arg(&src).arg("--out").arg(&png).output().unwrap().status.success());
+        let out = std::fs::read(&png).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        out
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_idle_island_is_not_a_live_activity() {
+        assert!(!island_visible(&pill(0.21)).unwrap());
+        assert!(!island_visible(&pill(0.29)).unwrap());
+        assert!(island_visible(&pill(0.57)).unwrap());
+    }
 
     fn bmp(w: usize, h: usize, px: impl Fn(usize, usize) -> [u8; 3]) -> Vec<u8> {
         let stride = (w * 3).div_ceil(4) * 4;
