@@ -5,6 +5,7 @@ on:
     paths: ["hank/**", ".github/workflows/hank.yml"]
   pull_request:
     paths: ["hank/**", ".github/workflows/hank.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
