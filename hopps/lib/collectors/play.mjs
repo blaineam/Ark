@@ -194,6 +194,6 @@ export async function collect({ cfg, apps, log }) {
 export async function replyToReview(app, reviewId, text) {
   const pkg = app.play.packageName;
   return getJSON(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${pkg}/reviews/${reviewId.replace(/^play:/, '')}:reply`, {
-    method: 'POST', headers: { ...(await auth()), 'content-type': 'application/json' }, body: JSON.stringify({ replyText: text.slice(0, 350) }),
+    method: 'POST', headers: { ...(await auth()), 'content-type': 'application/json' }, body: JSON.stringify({ replyText: text }),
   });
 }

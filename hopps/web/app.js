@@ -1,6 +1,7 @@
 // Hopps dashboard — vanilla ES module, no build step.
 // Every piece of text that came from a store, an email or a model goes through esc().
 import { mountGlobe, binsFor, countryNames } from './globe.js';
+import { replyLength, savedReply, saveReply, forgetReply } from './replies.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -241,13 +242,28 @@ document.addEventListener('click', async (ev) => {
   if (d.ticketStatus) return act(t, () => api(`/tickets/${d.tid}/status`, { status: d.ticketStatus }), 'Updated');
   if (d.copy) { await navigator.clipboard.writeText($(d.copy).value); toast('Copied'); return; }
   if (d.draft) return act(t, () => api(`/reviews/${encodeURIComponent(d.draft)}/draft`, {}), 'Drafting a reply — it appears here in a moment');
-  if (d.editReply) { $(`#resp-${CSS.escape(d.editReply)}`).hidden = true; $(`#edit-${CSS.escape(d.editReply)}`).hidden = false; $(`#reply-${CSS.escape(d.editReply)}`).focus(); return; }
-  if (d.cancelEdit) { $(`#resp-${CSS.escape(d.cancelEdit)}`).hidden = false; $(`#edit-${CSS.escape(d.cancelEdit)}`).hidden = true; return; }
+  if (d.writeReply) {
+    $(`#resp-${CSS.escape(d.writeReply)}`).hidden = true;
+    const form = $(`#own-${CSS.escape(d.writeReply)}`), box = $('textarea', form);
+    form.hidden = false; box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+    return;
+  }
+  if (d.cancelReply) {
+    const form = $(`#own-${CSS.escape(d.cancelReply)}`), box = $('textarea', form);
+    if (box.value !== box.dataset.base && box.value.trim() && !confirm('Discard what you typed?')) return;
+    box.value = box.dataset.base; forgetReply(d.cancelReply); replyTyped(box);
+    form.hidden = true; $(`#resp-${CSS.escape(d.cancelReply)}`).hidden = false;
+    return;
+  }
   if (d.postReply) {
-    const text = $(`#reply-${CSS.escape(d.postReply)}`).value.trim();
+    const form = t.closest('.reply-form'), text = $('textarea', form).value.trim(), err = $('.reply-err', form);
     if (!text) return toast('Write a reply first');
     if (!confirm(d.edit ? 'Replace your public reply on the store with this text?' : 'Post this reply publicly on the store?')) return;
-    return act(t, () => api(`/reviews/${encodeURIComponent(d.postReply)}/post`, { text }), d.edit ? 'Reply updated' : 'Reply posted');
+    err.hidden = true;
+    return act(t, () => api(`/reviews/${encodeURIComponent(d.postReply)}/post`, { text }).then((r) => { forgetReply(d.postReply); return r; }, (e) => {
+      err.textContent = `Not posted: ${e.message.split(' ← ')[0]}. Your text is still here.`; err.hidden = false;
+      throw e;
+    }), d.edit ? 'Reply updated' : 'Reply posted');
   }
   if (d.approve) { if (!confirm('Commit and push this change to the default branch?')) return; return act(t, () => api(`/jobs/${d.approve}/approve`, {}), 'Shipped 🚀'); }
   if (d.reject) return act(t, () => api(`/jobs/${d.reject}/reject`, {}), 'Discarded');
@@ -634,10 +650,34 @@ function reviewHtml(r) {
   return `<div class="review"><div class="row">${stars(r.rating)}<b>${esc(r.title || '')}</b><span class="spacer"></span><span class="meta">${r.edited_at ? `<span class="tag">edited${r.prev_rating ? ` · was ${r.prev_rating}★` : ''} ${ago(r.edited_at)}</span> · ` : ''}${esc(storeName[r.store] || r.store)} · ${esc(r.territory || '')} ${r.version ? `· v${esc(r.version)}` : ''} · ${ago(r.created)}</span></div>
   <div class="meta">${esc(r.app)} · ${esc(r.author || 'anonymous')}</div><div class="body">${esc(r.body || '')}</div>
   ${reviewHistoryHtml(r)}
-  ${r.response ? `<div class="resp" id="resp-${esc(r.id)}"><b>Your reply</b> · ${ago(r.responded_at)}\n${esc(r.response)}<div class="row" style="margin-top:6px"><button class="btn sm" data-edit-reply="${esc(r.id)}">✏️ Edit reply</button></div></div>
-    <div id="edit-${esc(r.id)}" hidden><textarea id="reply-${esc(r.id)}">${esc(r.response)}</textarea><div class="row" style="margin-top:6px"><button class="btn primary sm" data-post-reply="${esc(r.id)}" data-edit="1">Update reply</button><button class="btn sm" data-cancel-edit="${esc(r.id)}">Cancel</button></div></div>` : `
-    <div class="${r.draft_reply ? '' : 'row'}">${r.draft_reply ? `<textarea id="reply-${esc(r.id)}">${esc(r.draft_reply)}</textarea><div class="row" style="margin-top:6px"><button class="btn primary sm" data-post-reply="${esc(r.id)}">Post reply</button><button class="btn sm" data-draft="${esc(r.id)}">Redraft</button></div>` : `<button class="btn sm" data-draft="${esc(r.id)}">✨ Draft reply</button>`}</div>`}</div>`;
+  ${replyHtml(r)}</div>`;
 }
+
+// Two ways to answer: type it yourself (starts empty, never goes near Claude), or have Claude draft one
+// to edit. A reply that's already public is edited the same way, starting from its text.
+const replyLen = (r, text) => { const l = replyLength(r.store, text); return `<span class="reply-len small ${l.over ? 'over' : 'muted'}">${esc(l.text)}</span>`; };
+function replyHtml(r) {
+  const id = esc(r.id), base = (r.response || '').replace(/\r\n?/g, '\n'), // as a textarea holds it
+    typed = savedReply(r.id, base), open = typed != null, text = typed ?? base;
+  const err = '<div class="reply-err small" role="alert" hidden></div>';
+  const over = (v) => (replyLength(r.store, v).over ? 'disabled' : '');
+  const own = `<div class="reply-form" id="own-${id}" ${open ? '' : 'hidden'}><textarea data-reply-box="${id}" data-store="${esc(r.store)}" data-base="${esc(base)}" aria-label="Your reply" placeholder="Write your reply">${esc(text)}</textarea>
+    <div class="row" style="margin-top:6px"><button class="btn primary sm" data-post-reply="${id}" ${base ? 'data-edit="1"' : ''} ${over(text)}>${base ? 'Update reply' : 'Post reply'}</button><button class="btn sm" data-cancel-reply="${id}">Cancel</button><span class="spacer"></span>${replyLen(r, text)}</div>${err}</div>`;
+  const write = `<button class="btn sm" data-write-reply="${id}">✏️ ${base ? 'Edit reply' : r.draft_reply ? 'Write my own' : 'Write reply'}</button>`;
+  const now = base ? `<div class="resp" id="resp-${id}" ${open ? 'hidden' : ''}><b>Your reply</b> · ${ago(r.responded_at)}\n${esc(base)}<div class="row" style="margin-top:6px">${write}</div></div>`
+    : r.draft_reply ? `<div class="reply-form" id="resp-${id}" ${open ? 'hidden' : ''}><textarea data-store="${esc(r.store)}" aria-label="Claude's draft">${esc(r.draft_reply)}</textarea>
+    <div class="row" style="margin-top:6px"><button class="btn primary sm" data-post-reply="${id}" ${over(r.draft_reply)}>Post reply</button><button class="btn sm" data-draft="${id}">Redraft</button>${write}<span class="spacer"></span>${replyLen(r, r.draft_reply)}</div>${err}</div>`
+      : `<div class="row" id="resp-${id}" ${open ? 'hidden' : ''}>${write}<button class="btn sm" data-draft="${id}">✨ Draft reply</button></div>`;
+  return now + own;
+}
+// Keep the counter current, and keep what's typed in this browser until it's posted.
+function replyTyped(box) {
+  const form = box.closest('.reply-form'), len = $('.reply-len', form), l = replyLength(box.dataset.store, box.value);
+  len.textContent = l.text; len.classList.toggle('over', l.over); len.classList.toggle('muted', !l.over);
+  $('[data-post-reply]', form).disabled = l.over;
+  if (box.dataset.replyBox) saveReply(box.dataset.replyBox, box.dataset.base, box.value);
+}
+document.addEventListener('input', (ev) => { if (ev.target.matches?.('.reply-form textarea')) replyTyped(ev.target); });
 
 // The shape of what people are saying: average, the star histogram, reply rate, where it's from.
 function reviewSummary(rows) {

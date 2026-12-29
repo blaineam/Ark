@@ -20,6 +20,7 @@ import { COLLECTORS } from './collectors/index.mjs';
 import { runCollector } from './scheduler.mjs';
 import * as jobs from './jobs.mjs';
 import { evaluate } from './insights.mjs';
+import { replyLength } from '../web/replies.js';
 import { log } from './brand.mjs';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
@@ -243,6 +244,9 @@ route('POST', '/api/reviews/:id/post', async ({ params, body }) => {
   const rv = get('SELECT * FROM reviews WHERE id = ?', id);
   const text = String(body.text || '').trim();
   if (!rv || !text) throw Object.assign(new Error('missing review or text'), { status: 400 });
+  // Say so rather than let a store cut or refuse it: a public reply goes out as written or not at all.
+  const length = replyLength(rv.store, text);
+  if (length.over) throw Object.assign(new Error(`too long for this store (${length.text})`), { status: 400 });
   const cfg = await loadConfig();
   const app = (await loadApps(cfg)).find((a) => a.name === rv.app);
   if (rv.store === 'appstore') await (await import('./collectors/asc.mjs')).respondToReview(id, text);

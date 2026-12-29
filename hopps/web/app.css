@@ -299,6 +299,9 @@ details.email[open] > summary { margin-bottom: 6px; }
 .rank-form .btn { grid-column: span 3; justify-self: start; }
 .rank-marks { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 13px; }
 .rank-marks .btn { margin-left: 6px; }
+.row[hidden] { display: none; }
+.reply-len.over, .reply-err { color: var(--crit); }
+.reply-err { margin-top: 6px; }
 .reply-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 18px 0 8px; }
 .revise { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--surface-2); display: grid; gap: 8px; }
 .revise-row { display: flex; gap: 8px; }

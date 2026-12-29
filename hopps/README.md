@@ -170,7 +170,7 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
   traffic the App Store can't attribute (→ add campaign tokens). Plus a weekly **AI digest**, where Claude reads an
   aggregate snapshot and proposes 3–8 grounded actions.
 - **One-tap actions.** *Fix with Claude* (tickets, suggestions, roadmap cards, or free text on any app page) ·
-  *Draft reply* for store reviews → edit → *Post* · *Add to plan* · reply drafts for support email (open in Mail).
+  *Write reply* (your own words, no Claude) or *Draft reply* (Claude's, to edit) for store reviews → *Post* · *Add to plan* · reply drafts for support email (open in Mail).
 - **🚀 Release.** On any app page. It works in two steps:
   1. **Plan (read-only).** Hopps reads App Store Connect (live and in-review versions per platform, the newest
      build number), the commits and Hopps fixes since the live version, and has Claude draft the "What's New"

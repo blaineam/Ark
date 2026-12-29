@@ -26,6 +26,7 @@ import { runClaude, lastJSON, UNTRUSTED_RULES, untrusted, visibleText } from './
 import { apps as loadApps, ensurePrivateDir, DEFAULTS } from './config.mjs';
 import { log } from './brand.mjs';
 import * as crashes from './crashes.mjs';
+import { REPLY_LIMIT } from '../web/replies.js';
 
 const run = promisify(execFile);
 // A fix job can write to the repo it works in, so Hopps' own git never runs its hooks or fsmonitor.
@@ -449,7 +450,7 @@ async function cleanup(id, { dropBranch = true } = {}) {
 async function reply(cfg, job) {
   const rv = get('SELECT * FROM reviews WHERE id = ?', job.review_id);
   if (!rv) throw new Error('review gone');
-  const limit = rv.store === 'play' ? 350 : 1500;
+  const limit = REPLY_LIMIT[rv.store] ?? 1500;
   const prompt = `Draft a public developer reply to this ${rv.store} review of "${rv.app}" by indie developer ${ownerName(cfg)}.
 ${UNTRUSTED_RULES}
 
