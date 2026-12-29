@@ -424,3 +424,16 @@ pre.stack .app.top { box-shadow: inset 3px 0 0 var(--s1); }
 
 .qa-badge.old { background: rgba(250,178,25,.16); color: var(--serious); }
 .qa-suites li.notrun { opacity: .7; border: 1px dashed var(--axis); background: transparent; } .qa-suites li.notrun::after { content: 'not run'; font-size: 10px; color: var(--muted); margin-left: 4px; }
+
+/* ---- cards keep their text inside their own edges ----
+   A grid column is never narrower than its longest unbreakable text, so one file path in a test failure
+   made the whole QA card wider than its place and slid it under the next one. minmax(0, …) lets the
+   column stay the card's width, and text with nowhere to break (paths, bundle IDs, URLs) breaks anywhere. */
+.qa-card, .src, .flight, .scard, .ptile, .fstep, .prop-legend { grid-template-columns: minmax(0, 1fr); }
+.qa-card, .card, .src, .flight, .scard, .ptile, .fstep, .pcard, .qa-stat { min-width: 0; overflow-wrap: break-word; }
+.qa-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.src-grid { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+.flight-grid { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+.qa-suites li { max-width: 100%; overflow-wrap: anywhere; }
+.qa-suites li i, .qa-suites li em, .qa-suites li::after { flex: none; white-space: nowrap; }
+.ptile .prop-legend span { white-space: normal; }
