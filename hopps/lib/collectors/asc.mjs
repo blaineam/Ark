@@ -199,7 +199,7 @@ const REPORTS = {
 };
 const DIMS = {
   Device: 'device', 'Platform Version': 'os', Territory: 'country', 'Source Type': 'source',
-  'Download Type': 'download_type', 'App Version': 'version', 'Page Type': 'page_type',
+  'Download Type': 'download_type', 'App Version': 'version', 'Page Type': 'page_type', 'Page Title': 'page',
   Campaign: 'campaign', 'Source Info': 'source_info', 'App Referrer': 'app_referrer', 'Web Referrer': 'web_referrer',
   Platform: 'os', Build: 'build', 'Release Type': 'release_type',
   'Content Name': 'content', 'Purchase Type': 'purchase_type',
@@ -234,13 +234,16 @@ async function analytics(cfg, a, id, A, log) {
     if (snapId) kvSet(`asc-snap:${id}`, snapId);
   }
   let segs = 0;
-  for (const rid of [reqId, snapId].filter(Boolean)) for (const cat of ['APP_STORE_ENGAGEMENT', 'COMMERCE', 'APP_USAGE', 'PERFORMANCE']) {
+  // Apple sends the last days again, more complete each time, and the newest processing date is the one to
+  // keep. So history goes first and instances are read oldest to newest: the last write wins in facts.
+  for (const rid of [snapId, reqId].filter(Boolean)) for (const cat of ['APP_STORE_ENGAGEMENT', 'COMMERCE', 'APP_USAGE', 'PERFORMANCE']) {
     const reps = await A.get(`/v1/analyticsReportRequests/${rid}/reports?filter[category]=${cat}&limit=200`).catch(() => ({ data: [] }));
     for (const rep of reps.data || []) {
       const spec = REPORTS[rep.attributes?.name];
       if (!spec) continue;
       const inst = await A.get(`/v1/analyticsReports/${rep.id}/instances?filter[granularity]=DAILY&limit=200`).catch(() => ({ data: [] }));
-      for (const ins of inst.data || []) {
+      const byProcessed = [...(inst.data || [])].sort((x, y) => String(x.attributes?.processingDate || '').localeCompare(String(y.attributes?.processingDate || '')));
+      for (const ins of byProcessed) {
         const dk = `asc-ari:${ins.id}`;
         if (kvGet(dk)) continue;
         const date = ins.attributes?.processingDate;

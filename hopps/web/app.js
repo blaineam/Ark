@@ -1155,6 +1155,22 @@ async function incomeView() {
     ${lineChart([{ label: 'Paying', data: d.series.paid }, { label: 'On trial', data: d.series.trial }], { height: 120, title: 'Subscribers over time' })}</div>`;
 }
 
+// ---- the sales loop ----------------------------------------------------------------------------
+async function growthView() {
+  const d = await api('/growth');
+  const p = (x) => (x == null ? '—' : `${(100 * x).toFixed(1)}%`);
+  const names = { proposed: 'Waiting', ready: 'To build', running: 'Running', kept: 'Kept', put_back: 'Put back', no_proof: 'Proves nothing', stopped: 'Stopped', void: 'No result', dropped: 'Dropped' };
+  const card = (t) => `<tr><td>${esc(t.app)}<div class="muted small">${esc(d.steps[t.step])}</div></td><td>${esc(t.idea)}${t.learned ? `<div class="muted small">${esc(t.learned)}</div>` : t.blocked ? `<div class="muted small">Waits: ${esc(t.blocked)}</div>` : ''}</td><td>${esc(names[t.state] || t.state)}${t.state === 'running' ? `<div class="muted small">until ${esc(t.ends)}</div>` : ''}</td><td>${t.state === 'proposed' ? `${t.who === 'look' && !t.seen_at ? `<button class="btn" data-seen="${esc(t.id)}">I've seen it, go</button> ` : ''}<button class="btn" data-drop="${esc(t.id)}">Drop</button>` : ''}</td></tr>`;
+  view.innerHTML = `<h1>Sales loop</h1><p class="sub">Where the most buyers are lost, one change at a time, and what each change really did. ${d.enabled ? (d.hold ? `On hold: ${esc(d.hold)}.` : 'On.') : 'Off: it measures and starts nothing.'}</p>
+  <div class="card scroll-x"><h2>Tests</h2>${d.tests.length ? `<table><thead><tr><th>App</th><th>Change</th><th>State</th><th></th></tr></thead><tbody>${d.tests.map(card).join('')}</tbody></table>` : '<div class="empty small">No tests yet.</div>'}</div>
+  <div class="card scroll-x" style="margin-top:16px"><h2>Where the most money is lost</h2><table><thead><tr><th>App</th><th>Step</th><th class="num">Now</th><th class="num">Other apps</th><th class="num">Worth a month</th><th>Can it be tested?</th></tr></thead><tbody>
+    ${d.rank.map((r) => `<tr class="click" data-href="#/app/${encodeURIComponent(r.app)}"><td>${esc(r.app)}</td><td>${esc(d.steps[r.step])}</td><td class="num">${p(r.rate)}</td><td class="num">${p(r.peers)}</td><td class="num">${money(r.monthlyGain)}</td><td class="small">${r.testable ? `yes, ${r.weeks} weeks` : r.detectable ? `only a rise of ${Math.round(100 * r.detectable)}% or more` : 'no, too few visitors'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing measured yet.</td></tr>'}</tbody></table></div>
+  <div class="card scroll-x" style="margin-top:16px"><h2>Where every app stands</h2><p class="muted small" style="margin-top:-6px">${esc(d.baseline.from)} to ${esc(d.baseline.to)}. Proceeds after the store's share.</p><table><thead><tr><th>App</th><th class="num">Proceeds</th><th class="num">MRR</th><th class="num">Seen by</th><th class="num">Downloads</th><th class="num">Seen → downloaded</th><th class="num">Purchases</th><th class="num">Downloaded → paid</th></tr></thead><tbody>
+    ${d.baseline.apps.map((x) => `<tr class="click" data-href="#/app/${encodeURIComponent(x.app)}"><td>${esc(x.app)}</td><td class="num">${money(x.proceeds)}</td><td class="num">${money(x.mrr)}</td><td class="num">${x.measured ? fmt(x.seen) : '—'}</td><td class="num">${fmt(x.downloads)}</td><td class="num">${p(x.storeRate)}</td><td class="num">${x.purchases == null ? 'paid app' : fmt(x.purchases)}</td><td class="num">${p(x.payRate)}</td></tr>`).join('')}</tbody></table></div>`;
+  for (const b of $$('[data-seen]', view)) b.addEventListener('click', () => act(b, () => api(`/growth/${encodeURIComponent(b.dataset.seen)}/seen`, {}), 'Marked as seen'));
+  for (const b of $$('[data-drop]', view)) b.addEventListener('click', () => act(b, () => api(`/growth/${encodeURIComponent(b.dataset.drop)}/drop`, {}), 'Dropped'));
+}
+
 async function healthView() {
   const h = await api('/health');
   view.innerHTML = `<h1>Health</h1><p class="sub">Every data source, when it last ran and what it needs. Configure with <span class="mono">hopps setup</span> in Terminal — secrets go to your Keychain, never the dashboard.</p>
@@ -1769,6 +1785,7 @@ async function render() {
     else if (section === 'release') await releaseView(decodeURIComponent(parts[1]), Number(parts[2]));
     else if (section === 'users') await usersView();
     else if (section === 'income') await incomeView();
+    else if (section === 'growth') await growthView();
     else if (section === 'web') await webView();
     else if (section === 'globe') await globeView(q);
     else if (section === 'qa') await qaView();
