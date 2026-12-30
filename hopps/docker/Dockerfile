@@ -14,6 +14,7 @@ WORKDIR /opt/ark
 COPY --chown=node:node hopps/ ./hopps/
 COPY --chown=node:node rocket/lib/ ./rocket/lib/
 COPY --chown=node:node rocket/package.json ./rocket/package.json
+COPY --chown=node:node release/channel.mjs ./release/channel.mjs
 
 # Safe whatever sits in front: no typed Tailscale header, and no "it's local, skip the password".
 #

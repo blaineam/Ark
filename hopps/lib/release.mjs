@@ -12,7 +12,8 @@
 //      translates the store notes into the Big 8, commit + push, then Rocket — pointed at
 //      the worktree through a throwaway ROCKET_CONFIG_DIR, your real config untouched —
 //      draft → meta → build (local, or Xcode Cloud on push) → wait for that exact build to
-//      be VALID → submit --build <n>. Apple platforms only.
+//      be VALID → tag the commit vX.Y.Z, the go-ahead for everyone (release/README.md) → submit --build <n>.
+//      Apple platforms only. An app whose tag starts a release on GitHub is released there instead: that's a blocker.
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile, writeFile, mkdir, rm, mkdtemp } from 'node:fs/promises';
@@ -25,6 +26,7 @@ import { loadRocket, getSecret, ensurePrivateDir, ensureLink } from './config.mj
 import { runClaude, lastJSON, untrusted, UNTRUSTED_RULES } from './claude.mjs';
 import { api as ascApi } from './collectors/asc.mjs';
 import { log } from './brand.mjs';
+import { tagPrefix, clearedForEveryone, workflowsOnTag } from '../../rocket/lib/release-tag.mjs';
 
 // Escape every regex metacharacter, so a version string can only ever match itself.
 const reEsc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -104,6 +106,8 @@ export async function planRelease(cfg, name) {
   const ex = await A.get(`/v1/builds?filter[app]=${appId}&filter[preReleaseVersion.version]=${encodeURIComponent(nextVersion)}&filter[processingState]=VALID&sort=-uploadedDate&limit=10&fields[builds]=version,uploadedDate`).catch(() => ({ data: [] }));
   const exNum = Math.max(0, ...(ex.data || []).map((b) => Number(b.attributes.version)).filter(Number.isFinite));
   const existingBuild = exNum ? { build: exNum, uploads: (ex.data || []).filter((b) => Number(b.attributes.version) === exNum).length, uploaded: (ex.data || []).find((b) => Number(b.attributes.version) === exNum)?.attributes.uploadedDate } : null;
+  const tag = `${tagPrefix(a.dir)}${nextVersion}`, onTag = workflowsOnTag(a.dir, tag);
+  if (onTag.length) blockers.push(`${name} is released on GitHub: tagging ${tag} starts ${onTag.join(' and ')}. Release it with the tag, not from here`);
   const hoppsRunning = all(`SELECT id FROM jobs WHERE app = ? AND kind = 'release' AND status IN ('queued','running')`, name);
   if (hoppsRunning.length) blockers.push(`a Hopps release of ${name} is already running (job #${hoppsRunning[0].id})`);
   const inFlight = existingBuild && Date.now() - Date.parse(existingBuild.uploaded) < 24 * 3600_000
@@ -340,6 +344,13 @@ export async function runRelease(cfg, job, { setStatus, append }) {
       await rocket(['build', p.app]);
       step('wait for the build to be VALID');
       built = await waitForBuild(p.appId, p.version, p.build, onLog);
+    }
+    // Your confirm in Hopps is the go-ahead, and the plain tag is how it is written down. Rocket refuses to submit without it.
+    const tag = `${tagPrefix(appDir)}${p.version}`;
+    if (!clearedForEveryone(appDir, p.version).ok) {
+      step(`tag ${tag} (for everyone)`);
+      await git(wt, 'tag', tag);
+      await git(wt, 'push', '-q', 'origin', `refs/tags/${tag}`);
     }
     step(`submit for review (rocket submit --build ${built})`);
     await rocket(['submit', p.app, p.version, '--build', String(built)], { timeoutMs: 90 * 60_000 });

@@ -1,0 +1,41 @@
+name: Release channel
+description: The tag decides who gets a version. vX.Y.Z is for everyone, vX.Y.Z-rc.N (or -beta.N) for testers only.
+inputs:
+  ref:
+    description: The git ref to read
+    default: ${{ github.ref }}
+  prefix:
+    description: The tag prefixes this workflow releases, comma separated
+    default: v
+  version:
+    description: The project's own X.Y.Z. When set, a tag for another version is refused.
+    default: ''
+  counter:
+    description: "'true' when tags carry a release counter (web-vX.Y.Z-N)"
+    default: 'false'
+outputs:
+  channel: { description: "production, testers or none", value: "${{ steps.c.outputs.channel }}" }
+  production: { description: "'true' only for a plain version tag. Gate everything public on this.", value: "${{ steps.c.outputs.production }}" }
+  testers: { description: "'true' for an rc or beta tag", value: "${{ steps.c.outputs.testers }}" }
+  release: { description: "'true' for either kind of release tag", value: "${{ steps.c.outputs.release }}" }
+  prerelease: { description: "GitHub's pre-release flag", value: "${{ steps.c.outputs.prerelease }}" }
+  latest: { description: "GitHub's Latest label", value: "${{ steps.c.outputs.latest }}" }
+  tag: { description: The tag, value: "${{ steps.c.outputs.tag }}" }
+  version: { description: "X.Y.Z or X.Y.Z-rc.N", value: "${{ steps.c.outputs.version }}" }
+  core: { description: "X.Y.Z", value: "${{ steps.c.outputs.core }}" }
+runs:
+  using: composite
+  steps:
+    - id: c
+      shell: bash
+      # Through the environment, never pasted into the script: a tag name is text someone else can choose.
+      env:
+        REF: ${{ inputs.ref }}
+        PREFIX: ${{ inputs.prefix }}
+        VERSION: ${{ inputs.version }}
+        COUNTER: ${{ inputs.counter }}
+      run: |
+        args=(--ref "$REF" --prefix "$PREFIX")
+        [ -z "$VERSION" ] || args+=(--version "$VERSION")
+        [ "$COUNTER" != true ] || args+=(--counter)
+        node "$GITHUB_ACTION_PATH/channel.mjs" "${args[@]}"

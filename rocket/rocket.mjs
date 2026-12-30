@@ -15,6 +15,7 @@
 //   rocket price <app> [free]    base price (--apply writes)
 //   rocket draft <app> <version> ensure an editable draft version
 //   rocket submit <app> <ver>    attach the processed build + submit for review
+//   rocket ship <app>            the version tag on this commit decides: rc → testers, plain → everyone
 //   rocket packs <app>           Apple-hosted asset packs: what the next submit would attach
 //   rocket release <app> <ver>   draft → meta → build → shots (the works)
 //   rocket init-meta <app>       scaffold an appstore-metadata.md
@@ -42,6 +43,7 @@ import { makeMsToken, msstore, getApp, createSubmission, getSubmission, updateSu
 import { ensureGameCenterDetail, syncLeaderboards, syncAchievements, syncChallenges, syncImages, syncChallengeImages, syncReleases, auditReleases } from './lib/gamecenter.mjs';
 import { PROVIDERS, resolveProvider, detectProviders, aiComplete, buildWhatsNewPrompt, buildQaChecklistPrompt } from './lib/ai.mjs';
 import { latestChangelog } from './lib/changelog.mjs';
+import { tagAtHead, tagPrefix, clearedForEveryone } from './lib/release-tag.mjs';
 import { CREATIVE_SPECS, creativeSkip, creativeStatus, probeAssetLibrary, uploadCreative } from './lib/creative.mjs';
 import { typesForSize, explainPanel } from '../screenshots/lib/display-types.mjs';
 
@@ -53,6 +55,17 @@ const sh = (cmd, args, opts = {}) => new Promise((res) => {
   const p = spawn(cmd, args, { stdio: 'inherit', ...opts });
   p.on('close', (code) => res(code ?? 1));
 });
+
+// Nothing public leaves without the plain version tag (release/README.md). There is no switch around it: making the tag
+// is the go-ahead.
+function forEveryone(app, version, where) {
+  if (!version) { err(`Say which version goes to ${where}: rocket submit ${app.name} <X.Y.Z> …`); return false; }
+  const r = clearedForEveryone(app.dir, version);
+  if (r.ok) { info(`${r.tag} is tagged → ${where}`); return true; }
+  err(r.why);
+  if (r.tag) err(`To send it to everyone: git tag ${r.tag} && git push origin ${r.tag}, then run this again.`);
+  return false;
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1467,6 +1480,7 @@ async function cmdSubmit(name, version, { build, platform, wait = true, attachOn
   }
   const { cfg, keyPath } = await needConfig();
   const app = findApp(cfg, name);
+  if (!attachOnly && !forEveryone(app, version, 'App Review')) process.exit(1);
   // Mint a fresh client per call — JWTs expire in ~19 min and processing can
   // outlast that, so every poll/step regenerates the token.
   const fresh = async () => asc(await makeToken({ keyPath, keyId: cfg.ascKeyId, issuerId: cfg.ascIssuerId }));
@@ -1986,6 +2000,7 @@ async function cmdBuildPlay(name, { aab } = {}) {
 async function cmdSubmitPlay(name, version, { track = 'internal', aab, build, rollout, status, language = 'en-US' } = {}) {
   const app = findApp(await loadConfig(), name);
   if (!PLAY_TRACKS.includes(track)) { err(`unknown Play track "${track}" — use one of: ${PLAY_TRACKS.join(', ')}`); return false; }
+  if (track === 'production' && !forEveryone(app, version, 'Google Play production')) return false;
   const t = await tryPlay(app);
   if (!t.ok) { warn(`Google Play: ${t.reason}`); return false; }
   step(`submit ${app.name} ${version || ''} → Google Play (${track})`);
@@ -2082,6 +2097,7 @@ async function cmdMetaMs(name, { dryRun = false, locale = SOURCE_LOCALE, languag
 // skips polling.
 async function cmdSubmitMs(name, version, { zip, wait = true } = {}) {
   const app = findApp(await loadConfig(), name);
+  if (!forEveryone(app, version, 'the Microsoft Store')) return false;
   const t = await tryMs(app);
   if (!t.ok) { warn(`Microsoft Store: ${t.reason}`); return false; }
   step(`submit ${app.name} ${version || ''} → Microsoft Store`);
@@ -2170,6 +2186,29 @@ async function cmdSubmitStore(name, version, opts = {}) {
   if (!allOk && stores.length === 1) process.exit(1);
 }
 
+// `rocket ship <app>` — read the version tag on the commit that is checked out and do what it says. The App Store version's
+// own release setting (automatic or by hand) and its price are never touched, so an app marked for a manual release stays so.
+async function cmdShip(name, { dryRun = false, aab, zip } = {}) {
+  const app = findApp(await loadConfig(), name);
+  const t = tagAtHead(app.dir);
+  if (!t) {
+    const p = tagPrefix(app.dir);
+    err(`${app.name}: this commit has no version tag, so it goes nowhere. ${p}X.Y.Z-rc.N is for testers, ${p}X.Y.Z for everyone.`);
+    process.exit(1);
+  }
+  const everyone = t.channel === 'production';
+  const plan = everyone
+    ? [['App Review', () => cmdSubmit(name, t.core, {})],
+       ...(aab ? [['Google Play production', () => cmdSubmitPlay(name, t.core, { track: 'production', aab })]] : []),
+       ...(zip ? [['Microsoft Store', () => cmdSubmitMs(name, t.core, { zip })]] : [])]
+    : [['TestFlight', () => cmdBuild(name)],
+       ...(aab ? [['Google Play closed test', () => cmdSubmitPlay(name, t.version, { track: 'alpha', aab })]] : [])];
+  step(`${app.name} ${t.tag} → ${everyone ? 'everyone' : 'testers only'}: ${plan.map(([where]) => where).join(', ')}`);
+  if (!everyone && zip) info('the Microsoft Store has no test channel here, so the package waits for the plain tag');
+  if (dryRun) { ok('dry run: nothing was sent'); return; }
+  for (const [where, go] of plan) if ((await go()) === false) { err(`${where}: not done`); process.exitCode = 1; }
+}
+
 // `rocket stores <app>` — an at-a-glance overview of all three stores.
 async function cmdStores(name) {
   const cfg = await loadConfig();
@@ -2239,9 +2278,11 @@ function usage() {
   ${c.rust('draft')} <app> <version>     ensure an editable draft version
   ${c.rust('packs')} <app>               Apple-hosted asset packs and what the next submit attaches (read-only)
   ${c.rust('withdraw')} <app> <version>  ASC: pull a version out of review while it's still waiting (cancels its submission; --platform)
+  ${c.rust('ship')} <app> [--dry-run]    the version tag on this commit decides: vX.Y.Z-rc.N → TestFlight (--aab: Play closed test), vX.Y.Z → App Review (--aab: Play production, --zip: Microsoft Store)
   ${c.rust('submit')} <app> <version>    ASC: attach build + submit for review (--attach-only, --no-wait, --build, --platform, --allow-unpublished-gc, --cancel-stuck, --no-packs); attaches unreviewed asset packs
   ${'              '}                 ${c.dim('--store play')}: assign versionCode → track (--track internal|alpha|beta|production, --aab, --rollout, --status)
   ${'              '}                 ${c.dim('--store ms')}: create submission (--zip <msix.zip>) + commit + poll
+  ${'              '}                 ${c.dim('App Review, Play production and the Microsoft Store need the plain vX.Y.Z tag; --attach-only and the test tracks do not')}
   ${c.rust('gamecenter')} <app>          converge + PUBLISH leaderboards/achievements/challenges → ASC (alias: gc)
                             --dry-run        show the diff, write nothing
                             --allow-risky    also apply sort/formatter/points drift
@@ -2342,6 +2383,7 @@ try {
       allowUnpublishedGc: flags.has('--allow-unpublished-gc'), cancelStuck: flags.has('--cancel-stuck'), noPacks: flags.has('--no-packs'),
       track: valOf('--track'), aab: valOf('--aab'), build: valOf('--build'), rollout: valOf('--rollout'), status: valOf('--status'), zip: valOf('--zip'),
     }); break;
+    case 'ship': await cmdShip(pos[0], { dryRun: flags.has('--dry-run'), aab: valOf('--aab'), zip: valOf('--zip') }); break;
     case 'gamecenter': case 'gc': await cmdGameCenter(pos[0], {
       dryRun: flags.has('--dry-run'),
       allowRisky: flags.has('--allow-risky'),

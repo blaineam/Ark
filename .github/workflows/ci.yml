@@ -39,3 +39,32 @@ jobs:
           node-version: 24
       - run: node test-ai.mjs
         working-directory: rocket
+      - run: node --test test-release-tag.mjs
+        working-directory: rocket
+  release:
+    name: release tags
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test release/test/*.test.mjs
+      - run: python3 -m unittest discover -s release/test
+      # The action itself, as an app calls it, for one tag of each kind and for this run's own ref (a branch: nobody).
+      - id: plain
+        uses: ./release
+        with: { ref: refs/tags/v1.2.3, version: 1.2.3 }
+      - id: rc
+        uses: ./release
+        with: { ref: refs/tags/android-v1.2.3-rc.4, prefix: "v,android-v" }
+      - id: here
+        uses: ./release
+      - id: typo
+        continue-on-error: true
+        uses: ./release
+        with: { ref: refs/tags/v1.2.3-rc4 }
+      - env:
+          GOT: "${{ steps.plain.outputs.channel }} ${{ steps.plain.outputs.latest }} ${{ steps.rc.outputs.channel }} ${{ steps.rc.outputs.production }} ${{ steps.rc.outputs.core }} ${{ steps.here.outputs.channel }} ${{ steps.typo.outcome }}"
+        run: |
+          echo "$GOT"
+          [ "$GOT" = "production true testers false 1.2.3 none failure" ]

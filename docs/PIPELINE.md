@@ -142,9 +142,12 @@ Zero-dependency tools mean **no install step** after checkout.
 generalized recipes, including the heavier macOS-only jobs (`levi audit
 --deep`, simulator suites) that belong on rc tags rather than every push.
 
-**Tag policy** (Soren's rc-gate convention): `vX.Y.Z-rc.N` = release
-candidate — CI runs the full QA + verification board, nothing publishes.
-Clean `vX.Y.Z` = the official cut. Wire `levi lint --ci` into the rc job and
+**Tag policy**: the tag decides who gets a version, the same way in every app
+([release/](../release/)). `vX.Y.Z-rc.N` is for testers: the full QA board runs,
+then TestFlight, the Play test tracks and a GitHub pre-release, and nothing
+public. Clean `vX.Y.Z` is for everyone. `rocket ship <App>` follows the tag on
+the Mac, and Rocket refuses App Review, Play production and the Microsoft Store
+without the clean tag. Wire `levi lint --ci` into the rc job and
 untranslated strings block the release the same way a failing test does.
 
 **Scheduled sweep** (cron, launchd, or a scheduled agent):

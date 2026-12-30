@@ -1,0 +1,13 @@
+name: Release rehearsal
+description: Plays an rc tag, a plain tag and mistyped tags against this repository's real workflows, with every outside tool replaced by a stand-in and no network. Fails when an rc reaches anything public or a plain tag misses a place.
+inputs:
+  config:
+    description: Where this repository lists what each tag may reach
+    default: .github/release-channels.yml
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+      run: python3 "$GITHUB_ACTION_PATH/rehearse.py" . --config "$CONFIG"

@@ -16,6 +16,7 @@ guided `setup`), so learning one is learning all of them. Use one or all.
 | [**Knox**](knox/) | 🦊 | Security | AI-driven code audits with structured findings, dated reports and comparisons between runs. A first pass, not a substitute for an expert review. |
 | [**Levi**](levi/) | 🐆 | Language | Keeps String Catalogs, store metadata, Android and web strings translated, with drift tracking and audits. |
 | [**Hopps**](hopps/) | 🐰 | Awareness | A self-hosted dashboard for store analytics, ratings, reviews, crashes and a support inbox, with Claude-assisted fixes you start and approve. |
+| [release](release/) | 🏷️ | Rule | One rule for release tags, `vX.Y.Z` for everyone and `vX.Y.Z-rc.N` for testers, as a GitHub action, plus a rehearsal that proves an app's workflows follow it. |
 | [screenshots](screenshots/) | 📸 | Capture | Simulator capture helpers and the App Store Connect screenshot uploader. |
 
 Companion projects in their own repos: [Monkr](https://github.com/blaineam/Monkr)
