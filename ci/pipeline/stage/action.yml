@@ -25,10 +25,10 @@ runs:
           echo "SOREN_NO_REMOTE=1"; echo "SOREN_NO_HANK=1"; echo "SOREN_VM=0"; echo "SOREN_ADHOC_SIGN=1"; echo "SOREN_BUILD_FIRST=1"
           echo "SIGN_ADHOC=1"; echo "GATE_IN_GUEST=github"
         } >> "$GITHUB_ENV"
-        jq -r '.[] | [.repo, .ref, .path, .from // "."] | @tsv' <<<"$SIBLINGS" | while IFS=$'\t' read -r repo ref path from; do
+        jq -r '.[] | [.repo, .ref, .path, .from // ""] | @tsv' <<<"$SIBLINGS" | while IFS=$'\t' read -r repo ref path from; do
           src="$(mktemp -d)"; git init -q "$src"
           git -C "$src" fetch -q --depth 1 "https://github.com/$repo" "$ref"; git -C "$src" checkout -q FETCH_HEAD
-          mkdir -p "$(dirname "$path")"; rm -rf "./$path"; mv "$src/$from" "$path"
+          mkdir -p "$(dirname "$path")"; rm -rf "./$path"; mv "$src${from:+/$from}" "$path"
         done
         if [ "$(uname)" != Darwin ]; then echo "$PWD/_shared/ci/pipeline/bin" >> "$GITHUB_PATH"; exit 0; fi
         sudo mdutil -a -i off >/dev/null || true
