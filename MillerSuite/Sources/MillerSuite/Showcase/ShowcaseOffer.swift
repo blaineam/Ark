@@ -13,7 +13,7 @@ public struct SuiteShowcaseOffer: Identifiable, Equatable, Sendable {
     public let id: String
     /// Short: it sits in a small tile ("Yearly", "Everything").
     public var name: String
-    /// The small line under the price. nil picks one from the term ("Each month", "Save 37%", "One time").
+    /// The small line under the price. nil picks one from the term ("Each month", "Save 33%", "One time").
     public var detail: String?
     public var displayPrice: String
     public var price: Decimal
