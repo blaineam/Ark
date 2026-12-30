@@ -90,6 +90,15 @@ struct ShowcaseSelectionTests {
         #expect(settled(bought, focus: "won.y").selected == "all", "a plan that is already theirs is not opened")
     }
 
+    /// The screen settles again whenever the offers change, so a plan it was opened on must survive that.
+    @Test func openedOnAPlanStaysThereWhenTheOffersUpdate() {
+        for focus in ["won.m", "ult.l"] {
+            var s = settled(offers, focus: focus)
+            s.settle(offers: offers, featured: ["endless", "all"], preselected: "all", focus: focus)
+            #expect(s.selected == focus && s.bundle != nil)
+        }
+    }
+
     @Test func aPickedPackJoinsThePanelWithoutPushingOutTheRecommendedOne() {
         let four = offers + [offer("room", 4)]
         var s = SuiteShowcaseSelection(); s.settle(offers: four, featured: ["all", "endless", "room"], preselected: "all", focus: nil)
