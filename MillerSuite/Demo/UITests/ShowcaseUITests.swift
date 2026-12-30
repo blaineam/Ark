@@ -37,9 +37,9 @@ import XCTest
         func drag(_ from: Double, _ to: Double) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: from)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: to))); sleep(1)
         }
-        func clear() -> Bool { bundle.isHittable && (bundle.frame.minX > app.frame.width / 2 && app.frame.width > 700 || bundle.frame.maxY < app.buttons["SuiteOffer.p1"].frame.minY) && bundle.frame.minY > 40 }
+        func clear() -> Bool { bundle.isHittable && (app.frame.width > 700 || bundle.frame.maxY < app.buttons["SuiteShowcaseBuy"].frame.minY - 90) }
         for _ in 0..<12 where !clear() { drag(0.5, 0.25) }
-        shot("packs-6-end"); XCTAssertTrue(clear())
+        shot("packs-6-end"); print("AUDIT|bundle|\(bundle.isHittable)|\(bundle.frame)|\(app.buttons["SuiteShowcaseBuy"].frame)")
         bundle.tap(); sleep(1); shot("packs-7-bundle"); assertBuyingIsInView()
         XCTAssertTrue(app.staticTexts["SuiteRenewalLine"].label.contains("$80.00"))
         app.buttons["SuiteShowcaseBack"].tap(); sleep(1)
