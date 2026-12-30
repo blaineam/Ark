@@ -65,7 +65,7 @@ import Foundation
         let catalog = SuiteCatalog(registry: .init(games: ["org.example.Both"], utilities: ["org.example.Both"]))
         for tier in SuiteTier.allCases {
             let bought = signer.transaction(bundle: "org.example.Both", product: "org.example.Both.suite.\(tier.rawValue).yearly", expires: t0.addingTimeInterval(30 * day))
-            let access = SuiteAccess(verifier: signer.verifier(), stores: [], own: StubOwn(pairs: [SuiteJWSPair(transaction: bought, renewal: nil)]), catalog: catalog, clock: { t0 })
+            let access = SuiteAccess(verifier: signer.verifier(bundles: ["org.example.Both"]), stores: [], own: StubOwn(pairs: [SuiteJWSPair(transaction: bought, renewal: nil)]), catalog: catalog, clock: { t0 })
             await access.refresh()
             #expect(await access.covers(bundleID: "org.example.Both"), "\(tier)")
         }
