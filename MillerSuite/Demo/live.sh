@@ -23,8 +23,10 @@ for n in 1 2 3 4 5 6; do
   if grep -q "TEST BUILD SUCCEEDED" /tmp/b.txt; then for d in $devices; do
     s="/tmp/shots-$n-$d"; rm -rf "$s"; mkdir -p "$s"; q=/tmp/screens.txt; echo "commit $now $d" > $q
     if [ "$d" = mac ]; then
-      app=/tmp/dd/Build/Products/Debug/ShowcaseDemoMac.app/Contents/MacOS/ShowcaseDemoMac
-      for a in packs subs; do "$app" -still $([ $a = subs ] && echo -subs) -shot "$s/mac-$a.png" & sleep 9; wait; done; ls -la "$s" >> $q
+      app=/tmp/dd/Build/Products/Debug/ShowcaseDemoMac.app; mkdir -p /tmp/log
+      for a in packs subs dark; do rm -f "$s/mac-$a.png"
+        open -n -o /tmp/log/$a.txt --stderr /tmp/log/$a.txt "$app" --args -still $([ $a != packs ] && echo -subs) $([ $a = dark ] && echo -dark || echo -light) -shot "$s/mac-$a.png"
+        for _ in $(seq 1 20); do [ -f "$s/mac-$a.png" ] && break; sleep 1; done; [ -f "$s/mac-$a.png" ] || screencapture -x "$s/mac-$a-screen.png"; pkill -x ShowcaseDemoMac; sleep 1; done; { ls -la "$s"; head -c 1500 /tmp/log/*.txt; } >> $q
     else
       id="$(cat "/tmp/id-$d" 2>/dev/null)"
       if [ -z "$id" ]; then
