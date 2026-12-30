@@ -44,6 +44,33 @@ import Foundation
         #expect(SuiteProductID.parse(g.string)?.belongs(to: "org.example.Util") == false)
     }
 
+    @Test func anAppListedAsGameAndUtilityIsInBoth() throws {
+        let json = #"{"games":["org.example.Both","org.example.Game","org.example.ScriptureAlone"],"utilities":["org.example.Both","org.example.Util","org.example.ScriptureAlone"]}"#
+        let c = try SuiteCatalog(registryJSON: Data(json.utf8))
+        #expect(c.family(of: "org.example.Both") == .both)
+        #expect(c.family(of: "org.example.Game") == .game)
+        #expect(c.family(of: "org.example.Util") == .utility)
+        #expect(c.family(of: "org.example.ScriptureAlone") == .excluded)
+        #expect(c.sellingBundleIDs == ["org.example.Both", "org.example.Game", "org.example.Util"])
+        for tier in SuiteTier.allCases {
+            #expect(tier.covers(.both), "\(tier) covers an app in both")
+        }
+        #expect(!SuiteTier.suite.covers(.game))
+        #expect(!SuiteTier.playerWon.covers(.utility))
+        #expect(SuiteProductID.sellable(in: .both) == [.suite, .playerWon, .ultimate])
+    }
+
+    @Test func eitherSmallerPlanAndUltimateUnlockAnAppInBoth() async {
+        let signer = Signer()
+        let catalog = SuiteCatalog(registry: .init(games: ["org.example.Both"], utilities: ["org.example.Both"]))
+        for tier in SuiteTier.allCases {
+            let bought = signer.transaction(bundle: "org.example.Both", product: "org.example.Both.suite.\(tier.rawValue).yearly", expires: t0.addingTimeInterval(30 * day))
+            let access = SuiteAccess(verifier: signer.verifier(), stores: [], own: StubOwn(pairs: [SuiteJWSPair(transaction: bought, renewal: nil)]), catalog: catalog, clock: { t0 })
+            await access.refresh()
+            #expect(await access.covers(bundleID: "org.example.Both"), "\(tier)")
+        }
+    }
+
     @Test func graceFollowsRenewalIntent() {
         func e(renews: Bool, grace: Date? = nil) -> SuiteEntitlement {
             SuiteEntitlement(tier: .suite, productID: "p", sourceBundleID: "b", originalTransactionID: "1", expiresAt: t0, willAutoRenew: renews, graceExpiresAt: grace, environment: .production, transactionJWS: "x")
@@ -347,6 +374,13 @@ import Foundation
         for bad in ["a.b.suite.suite.lifetime", "a.b.suite.playerwon.lifetime"] { #expect(SuiteProductID.parse(bad) == nil, "\(bad)") }
         let ultimate = SuiteProductID.sellable(in: .utility).contains(.ultimate)
         #expect(ultimate)
+    }
+
+    @Test func anAppInBothSellsAllThreePlans() {
+        let base = "org.example.Both.suite."
+        #expect(StoreKitSuiteSource.productIDs(bundleID: "org.example.Both", family: .both) == [
+            "suite.monthly", "suite.yearly", "playerwon.monthly", "playerwon.yearly", "ultimate.monthly", "ultimate.yearly", "ultimate.lifetime",
+        ].map { base + $0 })
     }
 
     @Test func storefrontListsLifetimeForUltimateOnly() {

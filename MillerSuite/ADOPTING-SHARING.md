@@ -79,6 +79,9 @@ The app's family comes from `catalog` and the running bundle id. Where the two d
 Re-vendor the whole `MillerSuite` folder (or move the pinned Ark commit that CI checks out) to 1.1.0 or later, and
 bundle the current registry: an app rejects a purchase sold by an app its registry does not list.
 
+An app that is as much a game as a utility goes in both `games` and `utilities`. Miller Suite, Player Won and Ultimate
+each cover it, and its paywall sells all three: pass `family: .both`.
+
 ## 5. Check on devices
 
 Buy in one app, open a second (same Apple Account, same device) and a third on another device. Repeat from a Mac
