@@ -15,6 +15,7 @@ public struct SuiteShowcaseView: View {
     @State private var choice = SuiteShowcaseSelection()
     @State private var scrolled = false
     @State private var boughtCount = 0
+    @State private var claiming: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -97,6 +98,7 @@ public struct SuiteShowcaseView: View {
             VStack(spacing: 18) {
                 header(height)
                 if inlineTiles { VStack(spacing: 10) { ForEach(tiles) { tile($0, row: true) }; message }.padding(.horizontal, side) }
+                if let pick = content.freePick { freePickNote(pick).padding(.horizontal, side) }
                 ForEach(Array(content.sections.enumerated()), id: \.offset) { _, s in section(s, side: side).modifier(Reveal(on: moves)) }
                 if bundles, !shownBundles.isEmpty { bundleCards.padding(.horizontal, side).modifier(Reveal(on: moves)) }
                 VStack(alignment: .leading, spacing: 14) {
@@ -312,6 +314,7 @@ public struct SuiteShowcaseView: View {
                 message
             }
             buyButton
+            freePickButton
             termsLine
             links
         }
@@ -346,7 +349,7 @@ public struct SuiteShowcaseView: View {
                 .padding(.horizontal, 24).padding(.vertical, 6)
             }
             .scrollIndicators(.hidden)
-            VStack(spacing: 11) { buyButton; termsLine; links }.padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 16)
+            VStack(spacing: 11) { buyButton; freePickButton; termsLine; links }.padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 16)
         }
     }
 
@@ -414,6 +417,31 @@ public struct SuiteShowcaseView: View {
         }
         .buttonStyle(PressStyle(on: moves)).disabled(store.busy || current == nil).opacity(current == nil ? 0.5 : 1)
         .accessibilityIdentifier("SuiteShowcaseBuy")
+    }
+
+    // MARK: The free pick
+
+    private func freePickNote(_ pick: SuiteShowcaseContent.FreePick) -> some View {
+        Label { Text(pick.note).foregroundStyle(ink) } icon: { Image(systemName: "gift.fill").foregroundStyle(tint) }
+            .font(words(.subheadline, .semibold)).padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(line, lineWidth: 1) }
+            .accessibilityElement(children: .combine).accessibilityIdentifier("SuiteShowcaseFreePickNote")
+    }
+
+    @ViewBuilder private var freePickButton: some View {
+        if let pick = content.freePick, let id = current?.id, pick.productIDs.contains(id) {
+            Button { claiming = id } label: {
+                Text(pick.button(id)).font(words(.subheadline, .semibold)).lineLimit(2).multilineTextAlignment(.center).foregroundStyle(ink)
+                    .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44)
+                    .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(ink.opacity(0.35), lineWidth: 1.5) }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle(on: moves)).disabled(store.busy).accessibilityIdentifier("SuiteShowcaseFreePick")
+            .confirmationDialog(pick.button(id), isPresented: Binding(get: { claiming != nil }, set: { if !$0 { claiming = nil } }), titleVisibility: .visible) {
+                Button(pick.button(id)) { if let c = claiming { pick.claim(c); boughtCount += 1 }; claiming = nil }.accessibilityIdentifier("SuiteShowcaseFreePickConfirm")
+            } message: { Text(pick.confirmation) }
+        }
     }
 
     private var buyTitle: String {

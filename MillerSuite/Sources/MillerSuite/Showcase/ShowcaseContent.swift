@@ -39,6 +39,22 @@ public struct SuiteShowcaseContent {
         public init(tier: SuiteTier, title: String, detail: String, art: AnyViewBox) { self.tier = tier; self.title = title; self.detail = detail; self.art = art }
     }
 
+    /// One pack the person may keep at no cost, once. While it can still be used, a second button under the price offers it for whichever
+    /// pack is selected, so nobody pays without seeing it. Leave it out once it has been used, and mark that pack's offer as owned.
+    public struct FreePick {
+        public var note: String, confirmation: String, productIDs: Set<String>
+        public var button: (_ productID: String) -> String
+        public var claim: @MainActor (_ productID: String) -> Void
+        /// - Parameters:
+        ///   - note: shown above the packs: "One pack is free. Choose the one you like best."
+        ///   - confirmation: asked before it is used up: "You can keep one pack free, once. It can't be changed later."
+        ///   - button: "Keep <pack> free".
+        public init(productIDs: Set<String>, note: String, confirmation: String, button: @escaping (_ productID: String) -> String,
+                    claim: @escaping @MainActor (_ productID: String) -> Void) {
+            self.productIDs = productIDs; self.note = note; self.confirmation = confirmation; self.button = button; self.claim = claim
+        }
+    }
+
     public var appName: String
     /// Two short lines at most.
     public var headline: String
@@ -54,15 +70,16 @@ public struct SuiteShowcaseContent {
     public var bundles: [Bundle]
     /// What stays free, said plainly: "Free for everyone: the first three projects."
     public var freeNote: String?
+    public var freePick: FreePick?
     public var supportNote: String
     public var termsURL: URL, privacyURL: URL
 
     public init(appName: String, headline: String, subheadline: String, hero: AnyViewBox, sections: [Section], featured: [String],
-                preselected: String? = nil, bundlesTitle: String? = nil, bundles: [Bundle] = [], freeNote: String? = nil,
+                preselected: String? = nil, bundlesTitle: String? = nil, bundles: [Bundle] = [], freeNote: String? = nil, freePick: FreePick? = nil,
                 supportNote: String = SuiteCopy.supportNote, termsURL: URL, privacyURL: URL) {
         self.appName = appName; self.headline = headline; self.subheadline = subheadline; self.hero = hero; self.sections = sections
         self.featured = featured; self.preselected = preselected; self.bundlesTitle = bundlesTitle; self.bundles = bundles
-        self.freeNote = freeNote; self.supportNote = supportNote; self.termsURL = termsURL; self.privacyURL = privacyURL
+        self.freeNote = freeNote; self.freePick = freePick; self.supportNote = supportNote; self.termsURL = termsURL; self.privacyURL = privacyURL
     }
 }
 
