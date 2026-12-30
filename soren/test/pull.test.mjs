@@ -35,6 +35,16 @@ test('a split suite passes only when every part passed and none is missing', () 
   assert.equal(one([part(1), part(2, false), part(3)]).ok, false);
 });
 
+test('a download that fails is tried again later and never prints its signed address', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'soren-pull-test-'));
+  const said = [];
+  const fake = (args) => { if (args[0] === 'api') return JSON.stringify({ workflow_runs: [run] }); throw new Error('Get "https://store.example/x?sig=SECRET": timeout'); };
+  const project = { name: 'App', suites: defs, github: { repo: 'me/App' } };
+  for (let i = 0; i < 2; i++) assert.deepEqual(pull(project, { run: fake, dir, log: (m) => said.push(m) }), { imported: 0, failed: 1 });
+  assert.equal(said.length, 2);
+  assert.ok(!said.join().includes('SECRET'));
+});
+
 test('pull writes the run once and keeps the newest as latest', () => {
   const dir = mkdtempSync(join(tmpdir(), 'soren-pull-test-'));
   const calls = [];

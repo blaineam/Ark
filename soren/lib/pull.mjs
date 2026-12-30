@@ -81,14 +81,19 @@ export function pull(project, { log = () => {}, run = gh, dir = CONFIG_DIR, limi
   const seen = readSeen(dir);
   const key = (r) => `${r.id}.${r.run_attempt || 1}`;
   const done = new Set(seen[cfg.repo] || []);
-  let imported = 0;
+  let imported = 0, failed = 0;
   for (const r of list.filter((x) => isOwnRun(x, cfg.repo)).reverse()) {
     if (done.has(key(r))) continue;
     const tmp = mkdtempSync(join(tmpdir(), 'soren-pull-'));
     try {
       let got = true;
       try { run(['run', 'download', String(r.id), '-R', cfg.repo, '-D', tmp, '-p', 'soren-results-*']); } catch (e) {
-        if (!/no (valid )?artifacts|no artifact matches/i.test(`${e.stderr || ''}${e.message}`)) throw e;
+        if (!/no (valid )?artifacts|no artifact matches/i.test(`${e.stderr || ''}${e.message}`)) {
+          // Tried again at the next pull. The message is not printed: it holds a signed download address.
+          log(`GitHub run ${r.id}: could not download its results, will try again`);
+          failed++;
+          continue;
+        }
         got = false;   // cancelled before any suite finished, or expired
       }
       const files = !got ? [] : readdirSync(tmp).map((d) => join(tmp, d, 'soren-results.json')).filter((f) => existsSync(f) && statSync(f).size < 20e6)
@@ -101,5 +106,5 @@ export function pull(project, { log = () => {}, run = gh, dir = CONFIG_DIR, limi
   seen[cfg.repo] = [...done].slice(-100);
   mkdirSync(dir, { recursive: true });
   writeFileSync(seenFile(dir), JSON.stringify(seen, null, 2));
-  return { imported };
+  return { imported, failed };
 }
