@@ -33,10 +33,13 @@ import XCTest
         pack?.tap(); sleep(1); shot("packs-5-picked")
         if pack != nil { XCTAssertTrue(app.buttons["SuiteShowcaseBuy"].label.contains("Harbor")) }
         let bundle = app.buttons["SuiteBundle.suite"].firstMatch
-        for _ in 0..<8 where !bundle.isHittable { page.swipeUp(); sleep(1) }
-        page.swipeUp(velocity: .slow); sleep(1); shot("packs-6-end")
-        for _ in 0..<4 where !bundle.isHittable { page.swipeDown(velocity: .slow); sleep(1) }
-        XCTAssertTrue(bundle.isHittable)
+        // On a small phone the middle of the page is behind the buy panel, so the drag starts above it, and "hittable" is not enough.
+        func drag(_ from: Double, _ to: Double) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: from)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: to))); sleep(1)
+        }
+        func clear() -> Bool { bundle.isHittable && (bundle.frame.minX > app.frame.width / 2 && app.frame.width > 700 || bundle.frame.maxY < app.buttons["SuiteOffer.p1"].frame.minY) && bundle.frame.minY > 40 }
+        for _ in 0..<12 where !clear() { drag(0.5, 0.25) }
+        shot("packs-6-end"); XCTAssertTrue(clear())
         bundle.tap(); sleep(1); shot("packs-7-bundle"); assertBuyingIsInView()
         XCTAssertTrue(app.staticTexts["SuiteRenewalLine"].label.contains("$80.00"))
         app.buttons["SuiteShowcaseBack"].tap(); sleep(1)
