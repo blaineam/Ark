@@ -18,6 +18,7 @@ on:
       max-parallel: { type: number, default: 1, description: 'An account gets five Mac jobs at once, across all its repositories' }
       reuse: { type: boolean, default: true, description: 'Use the set already made for this version instead of making it again' }
       embedded: { type: boolean, default: false, description: 'No Mac: frame the captures saved in the designs' }
+      art: { type: boolean, default: true, description: 'Also draw the product page header and search picture (with the iPhone leg)' }
       show: { type: boolean, default: true, description: 'Put the page on the store-pictures branch' }
     outputs:
       artifact: { description: 'Name of the artifact with the finished set', value: "${{ jobs.plan.outputs.name }}" }
@@ -88,6 +89,19 @@ jobs:
           fi
           # shellcheck disable=SC2086
           apps/_shared/screenshots/ci/capture.sh "apps/$APP/$DIR" $LEGS
+      - if: ${{ inputs.art && contains(matrix.leg, 'iphone') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/Monkr, ref: "${{ inputs.monkr-ref }}", path: monkr, persist-credentials: false }
+      - name: Header and search picture
+        if: ${{ inputs.art && contains(matrix.leg, 'iphone') }}
+        env:
+          NAME: ${{ inputs.app }}
+          APP: apps/${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}/${{ inputs.dir }}
+          MONKR_DIR: ${{ github.workspace }}/monkr
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          (cd monkr && npm ci --no-audit --no-fund >/dev/null && npx playwright install chromium >/dev/null)
+          apps/_shared/screenshots/ci/art.sh "$APP" "$NAME" "$RUNNER_TEMP/raw/art"
       - name: Pack
         if: always()
         env:

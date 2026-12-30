@@ -15,7 +15,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 STORE = {"en-US": "us", "de-DE": "de", "fr-FR": "fr", "es-ES": "es", "it": "it", "ja": "jp", "ko": "kr", "pt-BR": "br", "zh-Hans": "cn"}
 SLOT = {"APP_IPHONE_67": "iPhone", "APP_IPHONE_65": "iPhone", "APP_IPAD_PRO_3GEN_129": "iPad", "APP_WATCH_SERIES_10": "Apple Watch",
-        "APP_WATCH_ULTRA": "Apple Watch Ultra", "APP_DESKTOP": "Mac", "APP_APPLE_TV": "Apple TV", "APP_IPHONE_DUO": "iPhone Duo"}
+        "APP_WATCH_ULTRA": "Apple Watch Ultra", "APP_DESKTOP": "Mac", "APP_APPLE_TV": "Apple TV", "APP_IPHONE_DUO": "iPhone Duo", "header": "Product page header", "search": "Search picture"}
 LIVE = {"APP_IPHONE_67": "iphone", "APP_IPHONE_65": "iphone", "APP_IPAD_PRO_3GEN_129": "ipad", "APP_APPLE_TV": "appletv"}
 
 
@@ -134,7 +134,7 @@ def sheet(pics, out, opt):
         elif opt.get("--before") and pngs(os.path.join(opt["--before"], loc, slot)):
             ref, name = os.path.join(opt["--before"], loc, slot), "last release"
         old = pngs(ref) if ref else []
-        w = {"APP_DESKTOP": 460, "APP_APPLE_TV": 460, "APP_IPAD_PRO_3GEN_129": 300, "APP_IPHONE_DUO": 300}.get(slot, 230)
+        w = {"APP_DESKTOP": 460, "APP_APPLE_TV": 460, "APP_IPAD_PRO_3GEN_129": 300, "APP_IPHONE_DUO": 300, "header": 700, "search": 500}.get(slot, 230)
         cells = []
         for i, f in enumerate(files):
             new = os.path.join(pics, f["file"])

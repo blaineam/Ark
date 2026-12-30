@@ -7,16 +7,17 @@
 //   DEVICES    <SCREENSHOTS_DIR>/<rawKey>/[<locale>/]*.png through that device's .monkr design
 //   DUO_*      the cover and inner captures, merged by DUO_PLAN into one set
 //   *-web-*    transparent device pictures for the website, from the base captures
+// <SCREENSHOTS_DIR>/art/<locale>/{header,search}.png (art.sh) goes along as it is.
 // --embedded frames the captures saved inside the designs where an app has no raw ones (base language only).
 //
 // Out, the folder a release reads (01 is shown first, no transparency, the store's exact size):
-//   apple/<locale>/<rawKey>/01.png   site/<device>/01.png   pictures.json (version, source, every file with its slot)
+//   apple/<locale>/<rawKey>/01.png   apple/header/<locale>.png   apple/search/<locale>.png   site/<device>/01.png   pictures.json (version, source, every file with its slot)
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { detectDisplayType, platformFor } from '../lib/display-types.mjs';
+import { detectDisplayType, platformFor, readImageSize } from '../lib/display-types.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flag = (n, d) => { const i = process.argv.indexOf(n); return i < 0 ? d : process.argv[i + 1]; };
@@ -115,6 +116,14 @@ for (const d of duo) {
 for (const t of tasks) if (t.site) for (const [i, f] of pngs(t.out).entries()) {
 	mkdirSync(join(outDir, 'site', t.site), { recursive: true });
 	cpSync(join(t.out, f), join(outDir, 'site', t.site, nn(i)));
+}
+for (const l of existsSync(join(conf.shots, 'art')) ? readdirSync(join(conf.shots, 'art')).filter((x) => LOCALE.test(x)).sort() : []) for (const kind of ['header', 'search']) {
+	const src = join(conf.shots, 'art', l, `${kind}.png`);
+	if (!existsSync(src)) { problems.push(`${kind} picture: none for ${l}`); continue; }
+	const { width, height } = await readImageSize(src), to = join('apple', kind, `${l}.png`);
+	mkdirSync(join(outDir, 'apple', kind), { recursive: true });
+	cpSync(src, join(outDir, to));
+	files.push({ file: to, scene: kind, locale: l, device: kind, slot: kind, platform: 'IOS', width, height });
 }
 rmSync(work, { recursive: true, force: true });
 writeFileSync(join(outDir, 'pictures.json'), JSON.stringify({ version: process.env.VERSION ?? '', source: process.env.SOURCE ?? '', approved: '', app: basename(appDir), base: conf.base, problems: [...new Set(problems)], files }, null, 1));
