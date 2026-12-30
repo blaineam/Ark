@@ -10,20 +10,20 @@ cmd="${1:?}"; name="${PEER_NAME:-${2:-}}"
 dir="$RUNNER_TEMP/peer-$name"; port=2222
 say() { echo "[peer $name] $(date -u +%T) $*"; }
 
-VERSION=2026.10.4
-cloudflared() {
-  command -v "$dir/cloudflared" >/dev/null && return
-  local asset sum url
+# dumbpipe carries TCP over QUIC (iroh): straight between the two machines where their networks allow it, else through n0's public
+# relays, encrypted end to end either way. Its ticket is not a key: behind it is the SSH door, which lets in one key.
+VERSION=0.40.4
+dumbpipe() {
+  local asset sum
   case "$(uname -s)-$(uname -m)" in
-    Darwin-arm64) asset=cloudflared-darwin-arm64.tgz sum=68b6bc4080ac1330234db2a9002d07f98b000537a1bd531a687b660d4160fa7f ;;
-    Linux-x86_64) asset=cloudflared-linux-amd64 sum=ae5e8add7884b0531d66bbca4570d1de491ff6da51e4ebe7eb160cdf241d9e42 ;;
-    *) say "no cloudflared for $(uname -sm)"; exit 1 ;;
+    Darwin-arm64) asset=darwin-aarch64 sum=5d445cc123d9d615ae12f0e2a8e98d256cbc0692ff43b44d7418df6abccb6a77 ;;
+    Linux-x86_64) asset=linux-x86_64 sum=579cca9f0a52fe5ffff4e5872afa70c5d7c35f9400e271d5fdfc2f2eb0799d46 ;;
+    *) say "no dumbpipe for $(uname -sm)"; exit 1 ;;
   esac
-  url="https://github.com/cloudflare/cloudflared/releases/download/$VERSION/$asset"
-  curl -fsSL --retry 5 --retry-all-errors --max-time 300 -o "$dir/dl" "$url"
-  echo "$sum  $dir/dl" | shasum -a 256 -c - >/dev/null
-  case "$asset" in *.tgz) tar -xzf "$dir/dl" -C "$dir" cloudflared ;; *) mv "$dir/dl" "$dir/cloudflared" ;; esac
-  chmod +x "$dir/cloudflared"
+  curl -fsSL --retry 5 --retry-all-errors --max-time 300 -o "$dir/dl.tgz" \
+    "https://github.com/n0-computer/dumbpipe/releases/download/v$VERSION/dumbpipe-v$VERSION-$asset.tar.gz"
+  echo "$sum  $dir/dl.tgz" | shasum -a 256 -c - >/dev/null
+  tar -xzf "$dir/dl.tgz" -C "$dir"
 }
 
 # The other job's public half, once it is there. $1 = role, $2 = minutes to wait.
@@ -43,7 +43,7 @@ case "$cmd" in
 prepare)
   mkdir -p "$dir/public"; chmod 700 "$dir"
   ssh-keygen -q -t ed25519 -N '' -C peer -f "$dir/key"
-  cloudflared
+  dumbpipe
   if [[ "$PEER_ROLE" == open ]]; then
     touch "$dir/authorized"; chmod 600 "$dir/authorized"
     # Runs as this user, on loopback, with this run's key as its only host key and the other job's as the only one let in.
@@ -64,20 +64,19 @@ ClientAliveCountMax 8
 CONF
     sudo mkdir -p /run/sshd 2>/dev/null || true
     /usr/sbin/sshd -f "$dir/sshd.conf" -E "$dir/sshd.log"
-    nohup "$dir/cloudflared" tunnel --no-autoupdate --url "ssh://127.0.0.1:$port" > "$dir/tunnel.log" 2>&1 &
+    nohup "$dir/dumbpipe" listen-tcp --host "127.0.0.1:$port" > "$dir/tunnel.log" 2>&1 &
     for _ in $(seq 1 60); do
-      host="$(grep -oE '[a-z0-9-]+\.trycloudflare\.com' "$dir/tunnel.log" | head -1 || true)"
-      [[ -n "$host" ]] && break; sleep 1
+      ticket="$(grep -oE '\bendpoint[a-z0-9]{40,}' "$dir/tunnel.log" | head -1 || true)"
+      [[ -n "$ticket" ]] && break; sleep 1
     done
-    [[ -n "${host:-}" ]] || { cat "$dir/tunnel.log"; say "no tunnel"; exit 1; }
-    echo "::add-mask::$host"
-    echo "$host" > "$dir/public/host"
+    [[ -n "${ticket:-}" ]] || { cat "$dir/tunnel.log"; say "no ticket"; exit 1; }
+    echo "$ticket" > "$dir/public/ticket"
   fi
   id -un > "$dir/public/user"; echo "$dir" > "$dir/public/dir"
   cp "$dir/key.pub" "$dir/public/key.pub" ;;
 log)
-  # What the link did, without the address.
-  for f in tunnel.log sshd.log connect.log link.log; do [[ -f "$dir/$f" ]] && { echo "== $f"; tail -n 25 "$dir/$f" | sed -E 's/[a-z0-9-]+\.trycloudflare\.com/<host>/g'; }; done; true ;;
+  # What the link did.
+  for f in tunnel.log sshd.log connect.log link.log; do [[ -f "$dir/$f" ]] && { echo "== $f"; tail -n 25 "$dir/$f" | grep -v '^$'; }; done; true ;;
 connect)
   if [[ "$PEER_ROLE" == open ]]; then
     # In the background: this job goes on preparing its devices while the other one is still waiting for a machine.
@@ -86,25 +85,19 @@ connect)
   else
     fetch open "$PEER_WAIT" || { say "the other job never opened its door"; exit 1; }
     say "the other job's door is there"
-    host="$(cat "$dir/open/host")"; echo "::add-mask::$host"
-    [[ "$host" =~ ^[a-z0-9-]+\.trycloudflare\.com$ ]]
+    ticket="$(cat "$dir/open/ticket")"; [[ "$ticket" =~ ^endpoint[a-z0-9]+$ ]]
     echo "peer $(cut -d' ' -f1,2 "$dir/open/key.pub")" > "$dir/known"
-    { echo "Host peer"; echo "  HostKeyAlias peer"; echo "  UserKnownHostsFile $dir/known"; echo "  StrictHostKeyChecking yes"
-      echo "  User $(cat "$dir/open/user")"; echo "  IdentityFile $dir/key"; echo "  IdentitiesOnly yes"; echo "  BatchMode yes"
-      echo "  ServerAliveInterval 10"; echo "  ServerAliveCountMax 6"; echo "  ConnectTimeout 30"; echo "  LogLevel ERROR"
-      echo "  ProxyCommand $dir/cloudflared access ssh --hostname $host"; } > "$dir/ssh.conf"
-    # The name is seconds old, and a resolver that is asked too early goes on answering "no such host" for minutes. It is
-    # not needed: every address of Cloudflare's edge takes every name there, so use the one of the service itself.
-    ip="$(python3 -c 'import socket; print(socket.getaddrinfo("api.trycloudflare.com", 443, socket.AF_INET)[0][4][0])')"
-    echo "$ip $host" | sudo tee -a /etc/hosts >/dev/null
-    for i in $(seq 1 24); do ssh -F "$dir/ssh.conf" peer true 2>"$dir/ssh.err" && break; [[ $i == 24 ]] && { cat "$dir/ssh.err"; exit 1; }; sleep 5; done
+    { echo "Host peer"; echo "  HostName 127.0.0.1"; echo "  Port $port"; echo "  HostKeyAlias peer"; echo "  UserKnownHostsFile $dir/known"
+      echo "  StrictHostKeyChecking yes"; echo "  User $(cat "$dir/open/user")"; echo "  IdentityFile $dir/key"; echo "  IdentitiesOnly yes"
+      echo "  BatchMode yes"; echo "  ServerAliveInterval 10"; echo "  ServerAliveCountMax 6"; echo "  ConnectTimeout 20"; echo "  LogLevel ERROR"
+      echo "  ControlPath $dir/ctl"; } > "$dir/ssh.conf"
+    nohup bash -c 'while :; do "$0/dumbpipe" connect-tcp --addr "127.0.0.1:$1" "$2" >> "$0/tunnel.log" 2>&1; sleep 1; done' "$dir" "$port" "$ticket" >/dev/null 2>&1 &
+    for i in $(seq 1 60); do ssh -F "$dir/ssh.conf" peer true 2>"$dir/ssh.err" && break; [[ $i == 60 ]] && { cat "$dir/ssh.err" "$dir/tunnel.log"; exit 1; }; sleep 3; done
     args=(); for p in $PEER_PORTS; do args+=(-L "127.0.0.1:${p%%:*}:127.0.0.1:${p##*:}"); done
     for p in $PEER_BACK; do args+=(-R "127.0.0.1:${p##*:}:127.0.0.1:${p%%:*}"); done
-    if ((${#args[@]})); then
-      # One connection carries every port. A dropped one is made again, and counted: a test that saw it can say so.
-      nohup bash -c 'while :; do echo "up $(date +%s)" >> "$0/link.log"; ssh -F "$0/ssh.conf" -N -o ExitOnForwardFailure=yes "$@" peer 2>>"$0/link.log"; echo "down $(date +%s)" >> "$0/link.log"; sleep 1; done' "$dir" "${args[@]}" >/dev/null 2>&1 &
-      sleep 3
-    fi
+    # One connection carries every port. A dropped one is made again, and noted: a test that sees it can say so.
+    nohup bash -c 'while :; do rm -f "$0/ctl"; echo "up $(date -u +%T)" >> "$0/link.log"; ssh -F "$0/ssh.conf" -M -N -o ExitOnForwardFailure=yes "$@" peer 2>>"$0/link.log"; echo "down $(date -u +%T)" >> "$0/link.log"; sleep 1; done' "$dir" ${args[@]+"${args[@]}"} >/dev/null 2>&1 &
+    for _ in $(seq 1 30); do [[ -S "$dir/ctl" ]] && break; sleep 1; done
     say "joined"
   fi ;;
 hold)
