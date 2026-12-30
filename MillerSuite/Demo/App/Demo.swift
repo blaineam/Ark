@@ -52,9 +52,13 @@ struct Hills: View {
                 Circle().fill(sun).frame(width: min(g.size.width, g.size.height) * 0.42).position(x: g.size.width * 0.66, y: g.size.height * 0.34)
                 ForEach(0..<3, id: \.self) { k in
                     Path { p in
-                        let base = g.size.height * (0.62 + 0.13 * CGFloat(k))
+                        let base: CGFloat = g.size.height * (0.62 + 0.13 * CGFloat(k))
                         p.move(to: CGPoint(x: 0, y: g.size.height))
-                        for i in 0...40 { let x = CGFloat(i) / 40; p.addLine(to: CGPoint(x: x * g.size.width, y: base - sin(x * (5 + CGFloat(k) * 2) + CGFloat(k) * 2) * g.size.height * 0.09)) }
+                        let turns = 5 + Double(k) * 2, shift = Double(k) * 2, height = Double(g.size.height) * 0.09
+                        for i in 0...40 {
+                            let x = Double(i) / 40, rise: Double = sin(x * turns + shift) * height
+                            p.addLine(to: CGPoint(x: CGFloat(x) * g.size.width, y: base - CGFloat(rise)))
+                        }
                         p.addLine(to: CGPoint(x: g.size.width, y: g.size.height)); p.closeSubpath()
                     }.fill(colors[k % colors.count].opacity(0.55)).colorMultiply(Color(white: 0.75 - 0.2 * Double(k)))
                 }
@@ -67,10 +71,11 @@ struct Hills: View {
     let names = ["bolt.fill", "leaf.fill", "camera.fill", "moon.fill", "flame.fill", "drop.fill", "star.fill", "heart.fill", "globe", "airplane", "bell.fill", "book.fill", "cloud.fill", "gift.fill", "key.fill", "music.note"]
     let n = tier == .ultimate ? 16 : tier == .suite ? 12 : 8
     func icon(_ s: String) -> SuiteAppIcon { SuiteAppIcon(id: s, image: render(s)) }
-    return SuiteIconWall(own: icon("bolt.fill"), others: names.prefix(n).map(icon), colors: tier == .suite ? [.blue, .cyan] : [.pink, .purple])
+    return SuiteIconWall(own: icon("bolt.fill"), others: names.prefix(n).map { icon($0) }, colors: tier == .suite ? [.blue, .cyan] : [.pink, .purple])
 }
 @MainActor func render(_ symbol: String) -> Image {
-    let v = Image(systemName: symbol).font(.system(size: 50)).foregroundStyle(.white).frame(width: 100, height: 100).background(Color(hue: Double(abs(symbol.utf8.reduce(0) { $0 &* 31 &+ Int($1) }) % 100) / 100, saturation: 0.7, brightness: 0.6))
+    let sum: Int = symbol.utf8.reduce(0) { $0 &* 31 &+ Int($1) }, hue: Double = Double(abs(sum) % 100) / 100
+    let v = Image(systemName: symbol).font(.system(size: 50)).foregroundStyle(.white).frame(width: 100, height: 100).background(Color(hue: hue, saturation: 0.7, brightness: 0.6))
     let r = ImageRenderer(content: v); r.scale = 2
     guard let cg = r.cgImage else { return Image(systemName: symbol) }
     return Image(decorative: cg, scale: 2)
@@ -79,25 +84,30 @@ struct Hills: View {
 @MainActor func demoContent(subs: Bool, store: DemoStore) -> SuiteShowcaseContent {
     let pal: [([Color], Color)] = [([.indigo, .purple, .pink], .white), ([.blue, .cyan, .teal], .white), ([.purple, .pink, .orange], .white), ([.black, .indigo, .blue], .cyan)]
     let packs = ["Dawn", "Harbor", "Meadow", "Summit"].enumerated().map { i, n in SuiteShowcaseContent.Pack(productID: "p\(i)", title: n, art: AnyViewBox(Hills(colors: pal[i].0, sun: pal[i].1))) }
-    let hero = AnyViewBox(SuiteScene(background: AnyViewBox(ZStack { Hills(colors: [.indigo, .purple, .pink], sun: .white); SuiteConfetti(colors: [.white, .pink, .cyan], count: 26) }), layers: [
-        .init(AnyViewBox(SuiteFirework(colors: [.pink, .white])  .aspectRatio(1, contentMode: .fit)), at: UnitPoint(x: 0.22, y: 0.3), size: 0.34),
-        .init(AnyViewBox(Image(systemName: "paperplane.fill").resizable().scaledToFit().foregroundStyle(.white)), at: UnitPoint(x: 0.5, y: 0.42), size: 0.36, move: .bob(0.02, seconds: 4)),
-    ]))
-    return SuiteShowcaseContent(appName: "Example", headline: "Every view,\nall yours", subheadline: "Four new places to see, a faster way to get there, and nothing in between.", hero: hero, sections: [
-        .card(.init(title: "One picture, every place", detail: "Each one has its own light and color.", art: AnyViewBox(HStack(spacing: 2) { ForEach(0..<4, id: \.self) { Hills(colors: pal[$0].0, sun: pal[$0].1) } }))),
-        .shelf(title: "Places", detail: "Your first one is free.", packs: packs),
-        .pair(.init(title: "Plan ahead", detail: "Set it once and it keeps going.", artHeight: 170, art: AnyViewBox(Hills(colors: [.blue, .indigo], sun: .cyan))),
-              .init(title: "Celebrate", detail: "Confetti when you arrive.", artHeight: 170, art: AnyViewBox(ZStack { LinearGradient(colors: [.red, .pink], startPoint: .top, endPoint: .bottom); SuiteConfetti(colors: [.white, .cyan]) }))),
-        .card(.init(title: "Fast mode", detail: "Skip the wait, for an hour or for good.", prices: subs ? [] : [.init("hour", label: "One hour"), .init("fast", label: "For good")], art: AnyViewBox(SuiteFirework(colors: [.cyan, .white]).background(Color.indigo)))),
-        .grid(title: "Or pick from the grid", detail: "Tap one and it’s ready to buy.", packs: packs),
-    ], featured: subs ? ["m", "y", "l"] : ["all", "fast"], preselected: subs ? "y" : "all", bundlesTitle: "Or unlock everything I make",
-       bundles: [.init(tier: .playerWon, title: "Player Won", detail: "Example and every game.", art: AnyViewBox(icons(.playerWon))),
-                 .init(tier: .suite, title: "Miller Suite", detail: "Example and every utility.", art: AnyViewBox(icons(.suite))),
-                 .init(tier: .ultimate, title: "Ultimate", detail: "Every app and every game.", art: AnyViewBox(icons(.ultimate)))],
-       freeNote: "Free for everyone: the first place you choose.",
-       freePick: subs || store.claimed != nil ? nil : .init(productIDs: ["p0", "p1", "p3"], note: "One place is free. Choose the one you like best.", confirmation: "You can keep one place free, once. It can’t be changed later.",
-                                                    button: { id in "Keep \(packs.first { $0.id == id }?.title ?? "it") free" }, claim: { store.claim($0) }),
-       termsURL: URL(string: "https://example.org/terms")!, privacyURL: URL(string: "https://example.org/privacy")!)
+    let sky = AnyViewBox(ZStack { Hills(colors: [.indigo, .purple, .pink], sun: .white); SuiteConfetti(colors: [.white, .pink, .cyan], count: 26) })
+    let burst = SuiteScene.Layer(AnyViewBox(SuiteFirework(colors: [.pink, .white]).aspectRatio(1, contentMode: .fit)), at: UnitPoint(x: 0.22, y: 0.3), size: 0.34)
+    let plane = SuiteScene.Layer(AnyViewBox(Image(systemName: "paperplane.fill").resizable().scaledToFit().foregroundStyle(.white)), at: UnitPoint(x: 0.5, y: 0.42), size: 0.36, move: .bob(0.02, seconds: 4))
+    typealias C = SuiteShowcaseContent
+    let every = C.Card(title: "One picture, every place", detail: "Each one has its own light and color.",
+                       art: AnyViewBox(HStack(spacing: 2) { ForEach(0..<4, id: \.self) { Hills(colors: pal[$0].0, sun: pal[$0].1) } }))
+    let plan = C.Card(title: "Plan ahead", detail: "Set it once and it keeps going.", artHeight: 170, art: AnyViewBox(Hills(colors: [.blue, .indigo], sun: .cyan)))
+    let party = C.Card(title: "Celebrate", detail: "Confetti when you arrive.", artHeight: 170,
+                       art: AnyViewBox(ZStack { LinearGradient(colors: [.red, .pink], startPoint: .top, endPoint: .bottom); SuiteConfetti(colors: [.white, .cyan]) }))
+    let fastPrices: [C.Price] = subs ? [] : [C.Price("hour", label: "One hour"), C.Price("fast", label: "For good")]
+    let fast = C.Card(title: "Fast mode", detail: "Skip the wait, for an hour or for good.", prices: fastPrices, art: AnyViewBox(SuiteFirework(colors: [.cyan, .white]).background(Color.indigo)))
+    let bundles = [C.Bundle(tier: .playerWon, title: "Player Won", detail: "Example and every game.", art: AnyViewBox(icons(.playerWon))),
+                   C.Bundle(tier: .suite, title: "Miller Suite", detail: "Example and every utility.", art: AnyViewBox(icons(.suite))),
+                   C.Bundle(tier: .ultimate, title: "Ultimate", detail: "Every app and every game.", art: AnyViewBox(icons(.ultimate)))]
+    let titles = Dictionary(uniqueKeysWithValues: packs.map { ($0.id, $0.title) })
+    let pick = C.FreePick(productIDs: ["p0", "p1", "p3"], note: "One place is free. Choose the one you like best.", confirmation: "You can keep one place free, once. It can’t be changed later.",
+                          button: { id in "Keep \(titles[id] ?? "it") free" }, claim: { store.claim($0) })
+    let sections: [C.Section] = [.card(every), .shelf(title: "Places", detail: "Your first one is free.", packs: packs), .pair(plan, party), .card(fast),
+                                 .grid(title: "Or pick from the grid", detail: "Tap one and it’s ready to buy.", packs: packs)]
+    return C(appName: "Example", headline: "Every view,\nall yours", subheadline: "Four new places to see, a faster way to get there, and nothing in between.",
+             hero: AnyViewBox(SuiteScene(background: sky, layers: [burst, plane])), sections: sections,
+             featured: subs ? ["m", "y", "l"] : ["all", "fast"], preselected: subs ? "y" : "all", bundlesTitle: "Or unlock everything I make", bundles: bundles,
+             freeNote: "Free for everyone: the first place you choose.", freePick: subs || store.claimed != nil ? nil : pick,
+             termsURL: URL(string: "https://example.org/terms")!, privacyURL: URL(string: "https://example.org/privacy")!)
 }
 
 let demoStyle = SuiteShowcaseStyle(
