@@ -7,12 +7,17 @@
 # the first picture, and Pillow for the scripts that inspect their frames. It then refuses a set with holes, blanks or repeats.
 #
 #   CAP_LOCALES      listing languages besides the base one (default big8)
+#   KEEP_BASE=true   take only the other languages and leave the base captures in the repository as they are: for text that is
+#                    licensed to the owner and never reaches CI
 #   SHOTS_PREBUILT   folder holding Build/Products of a finished simulator build (else the app's script compiles)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$(cd "$1" && pwd)"; shift
 cd "$APP"
 export CAP_LOCALES="${CAP_LOCALES-big8}" SHOT_LOCALES="${SHOT_LOCALES:-}" SHOTS_LOG="${SHOTS_LOG:-${TMPDIR:-/tmp}/xcodebuild.log}"
+if [ "${KEEP_BASE:-false}" = true ] && [ -z "$SHOT_LOCALES" ]; then
+  SHOT_LOCALES="$CAP_LOCALES"; [ "$SHOT_LOCALES" = big8 ] && SHOT_LOCALES="de-DE fr-FR es-ES it ja ko pt-BR zh-Hans"
+fi
 [ -n "$SHOT_LOCALES" ] || unset SHOT_LOCALES
 
 # shellcheck disable=SC1091
@@ -57,7 +62,10 @@ for leg in "$@"; do
   esac
 done
 
-for k in "${KEYS[@]}"; do [ -d "$SHOTS/$k" ] && find "$SHOTS/$k" -name '*.png' -delete; done
+for k in "${KEYS[@]}"; do
+  # shellcheck disable=SC2046
+  [ -d "$SHOTS/$k" ] && find "$SHOTS/$k" $([ "${KEEP_BASE:-false}" = true ] && echo -mindepth 2) -name '*.png' -delete
+done
 i=0
 for leg in "$@"; do
   echo "::group::$leg"
