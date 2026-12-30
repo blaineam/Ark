@@ -31,6 +31,10 @@ test('a suite without pieces runs whole once; one with too few pieces leaves a m
   const two = { name: 's', type: 'cmd', split: { env: 'X', pieces: { a: 1, b: 1 } } };
   assert.equal(sharded(two, { index: 3, of: 3 }).empty, true);
 });
+test('what every share needs is in every share, once', () => {
+  const s = { name: 's', type: 'cmd', split: { env: 'X', always: 'a', pieces: { 'a,b': 2, c: 2 } } };
+  assert.deepEqual([1, 2].map((index) => sharded(s, { index, of: 2 }).suite.env.X), ['a,b', 'a,c']);
+});
 test('arguments for a test runner', () => {
   const ui = { name: 'ui', type: 'xcodebuild-test', extraArgs: ['-quiet'], split: { arg: '-only-testing:', pieces: { 'UI/A,UI/B': 2, 'UI/C': 2 } } };
   assert.deepEqual(sharded(ui, { index: 1, of: 2 }).suite.extraArgs, ['-quiet', '-only-testing:UI/A', '-only-testing:UI/B']);

@@ -6,6 +6,7 @@
 //
 // `env`   the variable that tells the suite which pieces to run (joined with commas, in the order written here), or
 // `arg`   a prefix that turns each piece into arguments of its own ('-only-testing:'; a piece may list several with commas).
+// `always` what every share needs before its own pieces ('circle'), so each can stand alone.
 // `soren pull` puts the shares together again and passes the suite only when every share is there and passed.
 
 export function parseShard(text) {
@@ -34,7 +35,7 @@ export function shares(pieces, of) {
 /// The suite as this machine should run it. A suite without `split` belongs to the first share and is skipped by the others.
 export function sharded(suite, shard) {
   if (!shard || shard.of === 1) return { suite };
-  const { env, arg, pieces } = suite.split || {};
+  const { env, arg, pieces, always } = suite.split || {};
   if (!pieces || !Object.keys(pieces).length) {
     return shard.index === 1 ? { suite } : { skip: `can't be split, runs whole in share 1 of ${shard.of}` };
   }
@@ -42,7 +43,7 @@ export function sharded(suite, shard) {
   const mine = shares(pieces, shard.of)[shard.index - 1].names;
   // Fewer pieces than machines: this one has nothing to do, and says so rather than running everything.
   if (!mine.length) return { empty: true, shard: { ...shard, pieces: [] } };
-  const list = mine.flatMap((p) => p.split(','));
+  const list = [...new Set([...(always ? always.split(',') : []), ...mine.flatMap((p) => p.split(','))])];
   const next = env ? { ...suite, env: { ...suite.env, [env]: list.join(',') } }
     : { ...suite, [suite.type === 'xcodebuild-test' ? 'extraArgs' : 'args']: [...(suite.type === 'xcodebuild-test' ? suite.extraArgs : suite.args) || [], ...list.map((x) => arg + x)] };
   return { suite: next, shard: { ...shard, pieces: list } };
