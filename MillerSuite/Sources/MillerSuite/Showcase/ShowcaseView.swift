@@ -116,12 +116,13 @@ public struct SuiteShowcaseView: View {
         .scrollIndicators(.hidden)
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) {
-            // The clock stays readable once pictures pass under it. The page starts at the very top of the screen, so this does too.
+            // The clock stays readable once pictures pass under it. It fills the height, so that ignoring the safe area moves it up behind the clock.
             VStack(spacing: 0) {
                 ground.frame(height: top)
                 LinearGradient(colors: [ground, ground.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                Spacer(minLength: 0)
             }
-            .opacity(scrolled && top > 0 ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
+            .ignoresSafeArea(edges: .top).opacity(scrolled && top > 0 ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
         }
         .accessibilityIdentifier("SuiteShowcasePage")
     }
@@ -391,9 +392,14 @@ public struct SuiteShowcaseView: View {
             Group {
                 if row {
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) { Text(o.name).font(title(17, .headline)); Text(small).font(words(.footnote)).foregroundStyle(on ? ink : soft) }
+                        let price = Text(o.displayPrice).font(title(20, .title3)).lineLimit(1).minimumScaleFactor(0.5)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(o.name).font(title(17, .headline))
+                            if roomy { price }
+                            Text(small).font(words(.footnote)).foregroundStyle(on ? ink : soft)
+                        }
                         Spacer(minLength: 8)
-                        Text(o.displayPrice).font(title(20, .title3))
+                        if !roomy { price }
                         Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? AnyShapeStyle(accent) : AnyShapeStyle(soft))
                     }
                     .padding(.horizontal, 16).padding(.vertical, 13)
@@ -509,7 +515,7 @@ public struct SuiteShowcaseView: View {
     }
     /// The whole space around the word can be tapped, not only its letters.
     private func linkLabel(_ key: String) -> some View {
-        Text(SuiteShowcaseCopy.text(key)).lineLimit(1).padding(.horizontal, 9).frame(minHeight: 36).contentShape(Rectangle())
+        Text(SuiteShowcaseCopy.text(key)).lineLimit(1).padding(.horizontal, 5).frame(minHeight: 36).contentShape(Rectangle())
     }
 
     @ViewBuilder private var freeNote: some View {
