@@ -116,10 +116,10 @@ async function drawPages(monkrDir, pages, shape, font) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: SHAPES[shape] });
-    for (const { html, out } of pages) {
+    for (const { html, out, plain } of pages) {
       await page.setContent(html, { waitUntil: 'networkidle' });
       const ok = await page.evaluate(async (f) => { await document.fonts.ready; return [...document.fonts].some((x) => x.family.replace(/["']/g, '') === f && x.status === 'loaded'); }, font);
-      if (!ok) throw new Error(`the font ${font} did not load`);
+      if (!ok && !plain) throw new Error(`the font ${font} did not load`);
       await page.screenshot({ path: out, omitBackground: true });
     }
   } finally { await browser.close(); }
@@ -144,14 +144,13 @@ export async function scoreOf(tomDir, { style, seed, hitMs, out }) {
 }
 
 /** Puts the scenes, the words and the tune together. Every input is brought to one clock first, or the joins refuse to work. */
-export async function joinClip({ scenes, pages, cuts, wav, out, shape, ink, transition = 'smoothleft' }) {
-  const { width, height } = SHAPES[shape];
+export async function joinClip({ scenes, pages, cuts, wav, out, shape, backdrop, transition = 'smoothleft' }) {
   const n = scenes.length, total = cuts.at(-1).end + TAIL;
   const same = `fps=${FPS},settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p,setsar=1`;
   // Scenes flow into each other on the beat; the end card comes in on Tom's last note.
   const inputs = [], graph = [];
   scenes.forEach((file, i) => { inputs.push('-i', file); graph.push(`[${i}:v]${same}[s${i}]`); });
-  inputs.push('-f', 'lavfi', '-t', String((TAIL + BLEND) / 1000), '-i', `color=c=${ink}:s=${width}x${height}:r=${FPS}`);
+  inputs.push('-loop', '1', '-framerate', String(FPS), '-t', String((TAIL + BLEND) / 1000), '-i', backdrop);
   graph.push(`[${n}:v]${same}[s${n}]`);
   let video = 's0';
   let offset = 0;
@@ -190,11 +189,12 @@ export async function makeClip({ clip, plan, shape, shotDir, iconPath, platforms
   const total = cuts.at(-1).end + TAIL;
 
   const parts = clip.scenes.map((scene, i) => ({ scene, ms: cuts[i].end - cuts[i].start + BLEND }));
-  // The end card rests on the last scene's background with nothing on it but the words.
   const pages = [];
   for (const [i, { scene }] of parts.entries()) wordPages(scene, plan, shape, i === 0 ? clip.eyebrow : scene.eyebrow).forEach((html, k) => pages.push({ html, out: join(work, `w${i}-${k}.png`), i, k, eyebrow: k === 0 && Boolean(i === 0 ? clip.eyebrow : scene.eyebrow) }));
   (await endPages(clip.end ?? plan.end, plan, shape, iconPath)).forEach((html, k) => pages.push({ html, out: join(work, `end-${k}.png`), i: n, k }));
-  await drawPages(monkrDir, pages, shape, plan.look.font);
+  // The end card's own background: the app's colors, a little deeper than the scenes, so the name stands out.
+  const backdrop = `<!doctype html><style>*{margin:0}body{width:${SHAPES[shape].width}px;height:${SHAPES[shape].height}px;overflow:hidden;background:${plan.look.background}}</style>`;
+  await drawPages(monkrDir, [...pages, { html: backdrop, out: join(work, 'backdrop.png'), plain: true }], shape, plan.look.font);
 
   await Promise.all(parts.map(async ({ scene, ms }, i) => {
     const project = join(work, `s${i}.monkr`), tracks = join(work, `s${i}.tracks.json`);
@@ -204,7 +204,7 @@ export async function makeClip({ clip, plan, shape, shotDir, iconPath, platforms
     log(`  scene ${i + 1}/${n} (${(ms / 1000).toFixed(1)} s)`);
   }));
 
-  await joinClip({ scenes: parts.map((_, i) => join(work, `s${i}.mp4`)), pages, cuts, wav, out, shape, ink: plan.look.ink, transition: clip.transition });
+  await joinClip({ scenes: parts.map((_, i) => join(work, `s${i}.mp4`)), pages, cuts, wav, out, shape, backdrop: join(work, 'backdrop.png'), transition: clip.transition });
 
   const stills = [];
   for (const [i, cut] of cuts.entries()) {
