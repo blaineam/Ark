@@ -59,3 +59,10 @@ replaces a language's whole set), a status bar that shows another app, a size no
 - **iPhone Duo:** its simulator can only be unfolded by hand or with a helper that CI machines don't have. Without captures the
   set simply has no `iphone-duo` folder, and the store keeps the Duo pictures it has.
 - **Private repositories** pay for Mac minutes on GitHub. The framing half runs on Linux.
+
+## Captions in Apple's fonts
+
+`captions.json` and `captions.<locale>.json` beside the designs put words on each picture (`{ "iphone-6.9": { "read": ["line", "line"] } }`,
+the scene being the file name without its number). Fonts such as Avenir Next and Iowan Old Style exist only on Apple's systems, so set
+`frame-on-mac: true`: the screenshot job frames too, and Linux only compares and draws the page. With `embedded: true` as well, the Mac
+job skips the screenshots and frames the ones the repository keeps, which takes a few minutes.

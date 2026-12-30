@@ -172,7 +172,7 @@ def sheet(pics, out, opt):
     n = {s: sum(c["state"] == s for c in changes) for s in ("changed", "new", "same", "gone")}
     md = [f"# {man['app']} {opt.get('--version') or ''} store pictures".strip(), "",
           f"{len(man['files'])} pictures: {n['changed']} changed, {n['new']} new, {n['same']} the same as before." + (f" {n['gone']} no longer in the set." if n["gone"] else ""), "",
-          "Made by CI from this version's build. Nothing here has been sent to a store."]
+          "Made by CI. Nothing here has been sent to a store."]
     for p in man["problems"]:
         md += ["", f"Missing: {p}"]
     for slot, ls in lines.items():

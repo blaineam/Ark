@@ -8,7 +8,7 @@ on:
       nested: { type: boolean, default: false, description: 'The app''s scripts expect <Apps>/<App>/<App>' }
       dir: { type: string, default: '.', description: 'Folder in the repository that holds .local-screenshots.conf' }
       ark-ref: { type: string, required: true, description: 'Commit of blaineam/ark to take the tools from' }
-      monkr-ref: { type: string, default: 0291690355c3fabea90766bb4be3a7d06d67ec07, description: 'Commit of blaineam/Monkr that draws the frames' }
+      monkr-ref: { type: string, default: 1b69c33ca5f9b816875a008d69e12f9c677ab57d, description: 'Commit of blaineam/Monkr that draws the frames' }
       version: { type: string, default: '', description: '1.2.3, without rc: an rc and its release share one set. Empty: from the tag' }
       legs: { type: string, default: '["iphone ipad"]', description: 'JSON list, one Mac job each; a job takes its devices in turn' }
       locales: { type: string, default: big8, description: 'Languages besides the base one' }
@@ -16,7 +16,7 @@ on:
       before-frame: { type: string, default: '', description: 'Shell line for Linux, in the app''s folder, before framing' }
       frame-with: { type: string, default: '', description: 'The app''s own renderer in place of Monkr designs: a shell line that writes $FRAMED/<locale>/<device>/*.png' }
       keep-base: { type: boolean, default: false, description: 'Take only the other languages; the base ones are the captures kept in the repository (licensed text CI may not hold)' }
-      frame-runner: { type: string, default: ubuntu-latest, description: 'A Mac label for designs whose captions use Apple''s fonts' }
+      frame-on-mac: { type: boolean, default: false, description: 'Frame in the screenshot job: for designs whose captions use Apple''s fonts' }
       build-artifact: { type: string, default: '', description: 'Artifact of this run with a finished simulator build (Build/Products as .tgz)' }
       runner: { type: string, default: xcode-27 }
       timeout: { type: number, default: 150 }
@@ -60,7 +60,7 @@ jobs:
 
   capture:
     needs: plan
-    if: ${{ needs.plan.outputs.run == '' && !inputs.embedded }}
+    if: ${{ needs.plan.outputs.run == '' && (!inputs.embedded || inputs.frame-on-mac) }}
     strategy:
       fail-fast: false
       max-parallel: ${{ inputs.max-parallel }}
@@ -82,6 +82,7 @@ jobs:
           sw_vers; xcodebuild -version; xcrun simctl list runtimes available; df -h /
           sudo mdutil -a -i off || true
       - name: Take the screenshots
+        if: ${{ !inputs.embedded }}
         env:
           APP: ${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}
           DIR: ${{ inputs.dir }}
@@ -100,21 +101,38 @@ jobs:
           [ -z "$BEFORE" ] || (cd "apps/$APP/$DIR" && bash -euo pipefail -c "$BEFORE")
           # shellcheck disable=SC2086
           apps/_shared/screenshots/ci/capture.sh "apps/$APP/$DIR" $LEGS
-      - if: ${{ inputs.art && contains(matrix.leg, 'iphone') }}
+      - if: ${{ inputs.frame-on-mac || (inputs.art && !inputs.embedded && contains(matrix.leg, 'iphone')) }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: blaineam/Monkr, ref: "${{ inputs.monkr-ref }}", path: monkr, persist-credentials: false }
+      - name: Monkr
+        if: ${{ inputs.frame-on-mac || (inputs.art && !inputs.embedded && contains(matrix.leg, 'iphone')) }}
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' }
+        run: cd monkr && npm ci --no-audit --no-fund >/dev/null && npx playwright install chromium >/dev/null
       - name: Header and search picture
-        if: ${{ inputs.art && contains(matrix.leg, 'iphone') }}
+        if: ${{ inputs.art && !inputs.embedded && contains(matrix.leg, 'iphone') }}
         env:
           NAME: ${{ inputs.app }}
           APP: apps/${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}/${{ inputs.dir }}
           MONKR_DIR: ${{ github.workspace }}/monkr
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: |
-          (cd monkr && npm ci --no-audit --no-fund >/dev/null && npx playwright install chromium >/dev/null)
           apps/_shared/screenshots/ci/art.sh "$APP" "$NAME" "$RUNNER_TEMP/raw/art"
+      - name: Frames, with Apple's fonts
+        if: ${{ inputs.frame-on-mac }}
+        env:
+          APP: apps/${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}/${{ inputs.dir }}
+          MONKR_DIR: ${{ github.workspace }}/monkr
+          BEFORE: ${{ inputs.before-frame }}
+          EMBEDDED: ${{ inputs.embedded }}
+        run: |
+          (cd monkr && npm run build >/dev/null)
+          venv="${TMPDIR:-/tmp}/shots-venv"
+          [ -x "$venv/bin/pip" ] || { python3 -m venv "$venv" && "$venv/bin/pip" install -q pillow; }
+          export PATH="$venv/bin:$PATH"
+          [ -z "$BEFORE" ] || (cd "$APP" && bash -euo pipefail -c "$BEFORE")
+          more=(); [ "$EMBEDDED" != true ] || more=(--embedded)
+          time node apps/_shared/screenshots/ci/frame.mjs "$APP" "$RUNNER_TEMP/framed" --jobs 3 ${more[@]+"${more[@]}"}
       - name: Pack
-        if: always()
+        if: ${{ always() && !inputs.embedded }}
         env:
           APP: ${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}
           DIR: ${{ inputs.dir }}
@@ -131,12 +149,15 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: "raw-screenshots-${{ strategy.job-index }}", path: "${{ runner.temp }}/raw", if-no-files-found: ignore, overwrite: true, retention-days: 14 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ inputs.frame-on-mac }}
+        with: { name: "framed-${{ strategy.job-index }}", path: "${{ runner.temp }}/framed", if-no-files-found: error, overwrite: true, retention-days: 14, compression-level: 0 }
 
   frame:
     needs: [plan, capture]
-    if: ${{ !cancelled() && needs.plan.outputs.run == '' && (inputs.embedded || needs.capture.result == 'success') }}
+    if: ${{ !cancelled() && needs.plan.outputs.run == '' && (needs.capture.result == 'success' || (inputs.embedded && !inputs.frame-on-mac)) }}
     name: frames
-    runs-on: ${{ inputs.frame-runner }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions: { contents: read, actions: read }
     env:
@@ -152,11 +173,14 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: monkr/package-lock.json }
       - name: Monkr
         run: |
-          cd monkr && npm ci --no-audit --no-fund && npx playwright install $([ "$RUNNER_OS" = Linux ] && echo --with-deps) chromium && npm run build >/dev/null
+          cd monkr && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium && npm run build >/dev/null
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q pillow
       - if: ${{ !inputs.embedded }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: 'raw-screenshots-*', path: raw, merge-multiple: true }
+      - if: ${{ inputs.frame-on-mac }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: 'framed-*', path: mac, merge-multiple: true }
       - name: Frame every language and device
         env:
           MONKR_DIR: ${{ github.workspace }}/monkr
@@ -178,6 +202,7 @@ jobs:
           [ -z "$BEFORE" ] || (cd "$APP" && bash -euo pipefail -c "$BEFORE")
           [ "$EMBEDDED" != true ] || more=(--embedded)
           [ -z "$FRAME_WITH" ] || { mkdir -p "$FRAMED"; (cd "$APP" && bash -euo pipefail -c "$FRAME_WITH"); more=(--framed "$FRAMED"); }
+          [ ! -d mac/apple ] || more=(--framed "$PWD/mac/apple")
           time node apps/_shared/screenshots/ci/frame.mjs "$APP" pictures --jobs 4 "${more[@]}"
       - name: What is on sale now
         env:

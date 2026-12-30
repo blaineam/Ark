@@ -5,10 +5,12 @@
 //
 // Reads the same .local-screenshots.conf as update-screenshots.sh and duo-screenshots.sh and frames the way they do:
 //   DEVICES    <SCREENSHOTS_DIR>/<rawKey>/[<locale>/]*.png through that device's .monkr design
+//   captions[.<locale>].json beside the designs, { <rawKey>: { <scene>: "line" | ["line", "line"] } }: the words on each picture.
+//              A language with captions but no captures of its own gets the base captures. CAPTION_FIT (0.96) limits their width.
 //   DUO_*      the cover and inner captures, merged by DUO_PLAN into one set
 //   *-web-*    transparent device pictures for the website, from the base captures
 // <SCREENSHOTS_DIR>/art/<locale>/{header,search}.png (art.sh) goes along as it is.
-// --framed <dir> takes <dir>/<locale>/<device>/*.png, drawn by the app's own tool, in place of framing (sizes are still checked).
+// --framed <dir> takes <dir>/<locale>/<device>/*.png (and <dir>/../site), drawn by the app's own tool or on a Mac, in place of framing (sizes are still checked).
 // --embedded frames the captures saved inside the designs where an app has no raw ones (base language only).
 //
 // Out, the folder a release reads (01 is shown first, no transparency, the store's exact size):
@@ -39,12 +41,12 @@ const locales2 = (d) => readdirSync(d).filter((x) => LOCALE.test(x)).sort();
 // The conf is shell: let a shell read it, and hand back only what framing needs.
 function readConf() {
 	if (!existsSync(join(appDir, '.local-screenshots.conf'))) return { shots: join(appDir, 'screenshots'), base: 'en-US', cover: '', inner: '', plan: [], devices: [] };
-	const ask = 'source ./.local-screenshots.conf >/dev/null; p() { printf "%s\\0" "$@"; }; p "${SCREENSHOTS_DIR:-screenshots}" "${LOCALE:-en-US}" "${DUO_COVER_MONKR:-}" "${DUO_INNER_MONKR:-}" "${#DEVICES[@]}" "${DEVICES[@]}" "${DUO_PLAN[@]}"';
+	const ask = 'source ./.local-screenshots.conf >/dev/null; p() { printf "%s\\0" "$@"; }; p "${SCREENSHOTS_DIR:-screenshots}" "${LOCALE:-en-US}" "${DUO_COVER_MONKR:-}" "${DUO_INNER_MONKR:-}" "${CAPTION_FIT:-0.96}" "${#DEVICES[@]}" "${DEVICES[@]}" "${DUO_PLAN[@]}"';
 	const v = execFileSync('bash', ['-c', ask], { cwd: appDir, encoding: 'utf8' }).split('\0').slice(0, -1);
-	const [shots, base, cover, inner, n, ...rest] = v;
+	const [shots, base, cover, inner, fit, n, ...rest] = v;
 	const abs = (p) => (p ? (isAbsolute(p) ? p : join(appDir, p)) : '');
 	return {
-		shots: abs(shots), base: base || 'en-US', cover: abs(cover), inner: abs(inner), plan: rest.slice(+n).filter(Boolean),
+		shots: abs(shots), fit, base: base || 'en-US', cover: abs(cover), inner: abs(inner), plan: rest.slice(+n).filter(Boolean),
 		devices: rest.slice(0, +n).filter(Boolean).map((e) => { const [key, monkr, type] = e.split('|'); return { key, monkr: abs(monkr), type }; }),
 	};
 }
@@ -53,12 +55,29 @@ const work = mkdtempSync(join(tmpdir(), 'store-pictures-'));
 const conf = readConf();
 const tasks = [], problems = [];   // a task: { monkr, shots: <dir>|null, out, set }
 
+// The words for one device in one language, in the order of its pictures, or null when the design has none.
+function captionsFor(d, locale, dir) {
+	const file = join(dirname(d.monkr), locale === conf.base ? 'captions.json' : `captions.${locale}.json`);
+	if (!existsSync(join(dirname(d.monkr), 'captions.json'))) return null;
+	const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}, base = JSON.parse(readFileSync(join(dirname(d.monkr), 'captions.json'), 'utf8'));
+	if (!base[d.key]) return null;
+	return pngs(dir).map((f) => {
+		const scene = basename(f, '.png').replace(/^\d+-/, '');
+		if (!all[d.key]?.[scene]) throw new Error(`no ${locale} caption for ${d.key}/${scene} in ${relative(appDir, file)}`);
+		return all[d.key][scene];
+	});
+}
+const captionLocales = (d) => readdirSync(dirname(d.monkr)).map((f) => /^captions\.(.+)\.json$/.exec(f)?.[1]).filter((l) => l && LOCALE.test(l));
+
 for (const d of framed ? [] : conf.devices) {
 	if (!existsSync(d.monkr)) { problems.push(`${d.key}: no design at ${relative(appDir, d.monkr)}`); continue; }
 	const raw = join(conf.shots, d.key);
 	if (pngs(raw).length) {
-		tasks.push({ monkr: d.monkr, shots: raw, out: join(work, d.key, conf.base), set: { ...d, locale: conf.base } });
-		for (const l of locales(raw)) if (l !== conf.base) tasks.push({ monkr: d.monkr, shots: join(raw, l), out: join(work, d.key, l), set: { ...d, locale: l } });
+		const own = locales(raw), words = captionsFor(d, conf.base, raw);
+		for (const l of new Set([conf.base, ...own, ...(words ? captionLocales(d) : [])])) {
+			const shots = l !== conf.base && own.includes(l) ? join(raw, l) : raw;
+			tasks.push({ monkr: d.monkr, shots, out: join(work, d.key, l), set: { ...d, locale: l }, captions: words && captionsFor(d, l, shots) });
+		}
 	} else if (embedded && JSON.parse(readFileSync(d.monkr)).sceneObjects?.[0]?.screenshotUrl) {
 		tasks.push({ monkr: d.monkr, shots: null, out: join(work, d.key, conf.base), set: { ...d, locale: conf.base } });
 	} else problems.push(`${d.key}: no captures`);
@@ -90,6 +109,12 @@ if (!framed && !tasks.length) { console.error(`nothing to frame:\n  ${problems.j
 
 const run = (t) => new Promise((ok, no) => {
 	const args = [join(MONKR, 'bin/monkr.mjs'), 'render', t.monkr, '--out', t.out, ...(t.shots ? ['--screenshots', t.shots] : [])];
+	if (t.captions) {
+		const file = `${t.out}.captions.json`;
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, JSON.stringify(t.captions));
+		args.push('--captions', file, '--fit', conf.fit);
+	}
 	const p = spawn(process.execPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
 	let err = ''; p.stderr.on('data', (d) => { err += d; });
 	p.on('close', (c) => (c === 0 ? (console.log(`framed ${relative(work, t.out)}`), ok()) : no(new Error(`${t.monkr}: ${err.slice(-1500)}`))));
@@ -108,7 +133,8 @@ async function place(dir, locale, key, label) {
 		files.push({ file: to, scene: basename(f, '.png'), locale, device: key, slot: r.type, platform: platformFor(r.type), width, height });
 	}
 }
-for (const l of framed ? locales2(framed) : []) for (const e of readdirSync(join(framed, l)).sort()) await place(join(framed, l, e), l, e, conf.devices.find((d) => d.key === e)?.type);
+for (const l of framed ? locales2(framed) : []) for (const e of readdirSync(join(framed, l)).sort()) await place(join(framed, l, e), l, e, conf.devices.find((d) => d.key === e)?.type ?? (e === 'iphone-duo' ? 'APP_IPHONE_DUO' : undefined));
+if (framed && existsSync(join(framed, '../site'))) cpSync(join(framed, '../site'), join(outDir, 'site'), { recursive: true });
 for (const t of tasks) if (t.set) await place(t.out, t.set.locale, t.set.key, t.set.type);
 for (const d of duo) {
 	const m = join(d.dir, 'merged'); mkdirSync(m, { recursive: true });
