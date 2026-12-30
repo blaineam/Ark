@@ -1,0 +1,193 @@
+# An app's store pictures, made by CI: raw screenshots on a Mac, device frames with Monkr on Linux, then one page that shows
+# them beside the pictures on sale. It uploads nothing to a store and takes no secrets. How to add an app: screenshots/ci/README.md.
+name: store-pictures
+on:
+  workflow_call:
+    inputs:
+      app: { type: string, required: true, description: 'The app''s folder name' }
+      nested: { type: boolean, default: false, description: 'The app''s scripts expect <Apps>/<App>/<App>' }
+      dir: { type: string, default: '.', description: 'Folder in the repository that holds .local-screenshots.conf' }
+      ark-ref: { type: string, required: true, description: 'Commit of blaineam/ark to take the tools from' }
+      monkr-ref: { type: string, default: 0291690355c3fabea90766bb4be3a7d06d67ec07, description: 'Commit of blaineam/Monkr that draws the frames' }
+      version: { type: string, required: true, description: '1.2.3, without rc: an rc and its release share one set' }
+      legs: { type: string, default: '["iphone ipad"]', description: 'JSON list, one Mac job each; a job takes its devices in turn' }
+      locales: { type: string, default: big8, description: 'Languages besides the base one' }
+      build-artifact: { type: string, default: '', description: 'Artifact of this run with a finished simulator build (Build/Products as .tgz)' }
+      runner: { type: string, default: xcode-27 }
+      timeout: { type: number, default: 150 }
+      max-parallel: { type: number, default: 1, description: 'An account gets five Mac jobs at once, across all its repositories' }
+      reuse: { type: boolean, default: true, description: 'Use the set already made for this version instead of making it again' }
+      embedded: { type: boolean, default: false, description: 'No Mac: frame the captures saved in the designs' }
+      show: { type: boolean, default: true, description: 'Put the page on the store-pictures branch' }
+    outputs:
+      artifact: { description: 'Name of the artifact with the finished set', value: "${{ jobs.plan.outputs.name }}" }
+      run-id: { description: 'Run that holds it', value: "${{ jobs.plan.outputs.run || github.run_id }}" }
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: read }
+    outputs:
+      name: ${{ steps.p.outputs.name }}
+      run: ${{ steps.p.outputs.run }}
+    steps:
+      - id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REUSE: ${{ inputs.reuse }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "::error::version is $VERSION, expected 1.2.3"; exit 1; }
+          name="store-pictures-$VERSION"; run=
+          # Only a set made from this repository's own code counts, never one from a fork's pull request.
+          [ "$REUSE" = true ] && run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=50" \
+            --jq "[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty")"
+          echo "name=$name" >> "$GITHUB_OUTPUT"; echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "${run:+using the set made in run $run}"
+
+  capture:
+    needs: plan
+    if: ${{ needs.plan.outputs.run == '' && !inputs.embedded }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.max-parallel }}
+      matrix: { leg: "${{ fromJSON(inputs.legs) }}" }
+    name: screenshots (${{ matrix.leg }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout }}
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: "apps/${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: apps/_shared, persist-credentials: false }
+      - if: inputs.build-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "${{ inputs.build-artifact }}", path: "${{ runner.temp }}/build" }
+      - name: Machine
+        run: |
+          sw_vers; xcodebuild -version; xcrun simctl list runtimes available; df -h /
+          sudo mdutil -a -i off || true
+      - name: Take the screenshots
+        env:
+          APP: ${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}
+          DIR: ${{ inputs.dir }}
+          LEGS: ${{ matrix.leg }}
+          CAP_LOCALES: ${{ inputs.locales }}
+          BUILT: ${{ inputs.build-artifact }}
+          SHOTS_LOG: ${{ runner.temp }}/xcodebuild.log
+        run: |
+          set -euo pipefail
+          if [ -n "$BUILT" ]; then
+            mkdir -p "$RUNNER_TEMP/dd"; tar -xzf "$RUNNER_TEMP"/build/*.tgz -C "$RUNNER_TEMP/dd"
+            p="$(find "$RUNNER_TEMP/dd" -type d -path '*Build/Products' | head -1)"; export SHOTS_PREBUILT="${p%/Build/Products}"
+          fi
+          # shellcheck disable=SC2086
+          apps/_shared/screenshots/ci/capture.sh "apps/$APP/$DIR" $LEGS
+      - name: Pack
+        if: always()
+        env:
+          APP: ${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}
+          DIR: ${{ inputs.dir }}
+        run: |
+          uptime
+          cd "apps/$APP/$DIR"
+          shots="$(bash -c 'source ./.local-screenshots.conf >/dev/null; echo "${SCREENSHOTS_DIR:-screenshots}"')"
+          keys="$(bash -c 'source ./.local-screenshots.conf >/dev/null; for d in "${DEVICES[@]}"; do echo "${d%%|*}"; done')"
+          mkdir -p "$shots" "$RUNNER_TEMP/raw"
+          while IFS= read -r k; do
+            [ -n "$(find "$shots/$k" -name '*.png' 2>/dev/null | head -1)" ] && cp -R "$shots/$k" "$RUNNER_TEMP/raw/"
+          done <<<"$keys"
+          ls -R "$RUNNER_TEMP/raw" | head -60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "raw-screenshots-${{ strategy.job-index }}", path: "${{ runner.temp }}/raw", if-no-files-found: ignore, overwrite: true, retention-days: 14 }
+
+  frame:
+    needs: [plan, capture]
+    if: ${{ !cancelled() && needs.plan.outputs.run == '' && (inputs.embedded || needs.capture.result == 'success') }}
+    name: frames
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: { contents: read, actions: read }
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: "apps/${{ inputs.app }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: apps/_shared, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/Monkr, ref: "${{ inputs.monkr-ref }}", path: monkr, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: monkr/package-lock.json }
+      - name: Monkr
+        run: |
+          cd monkr && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium && npm run build >/dev/null
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q pillow
+      - if: ${{ !inputs.embedded }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: 'raw-screenshots-*', path: raw, merge-multiple: true }
+      - name: Frame every language and device
+        env:
+          MONKR_DIR: ${{ github.workspace }}/monkr
+          APP: apps/${{ inputs.app }}/${{ inputs.dir }}
+          EMBEDDED: ${{ inputs.embedded }}
+        run: |
+          set -euo pipefail
+          shots="$(cd "$APP" && bash -c 'source ./.local-screenshots.conf >/dev/null; echo "${SCREENSHOTS_DIR:-screenshots}"')"
+          if [ "$EMBEDDED" != true ]; then
+            # Only this run's captures count, not older ones kept in the repository.
+            for k in raw/*/; do k="$(basename "$k")"; rm -rf "${APP:?}/$shots/$k"; mkdir -p "$APP/$shots"; cp -R "raw/$k" "$APP/$shots/$k"; done
+          fi
+          time node apps/_shared/screenshots/ci/frame.mjs "$APP" pictures --jobs 4 --py "$RUNNER_TEMP/py/bin/python" $([ "$EMBEDDED" = true ] && echo --embedded)
+      - name: What is on sale now
+        env:
+          APP: apps/${{ inputs.app }}/${{ inputs.dir }}
+        run: |
+          id="$(cd "$APP" && bash -c 'source ./.local-screenshots.conf >/dev/null; echo "$BUNDLE_ID"')"
+          "$RUNNER_TEMP/py/bin/python" -I apps/_shared/screenshots/ci/pictures.py live "$id" live || true
+      - name: The last released set, for devices Apple's lookup leaves out
+        run: |
+          git init -q before && cd before
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" store-pictures 2>/dev/null && git checkout -q FETCH_HEAD || true
+      - name: Compare and draw
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          "$RUNNER_TEMP/py/bin/python" -I apps/_shared/screenshots/ci/pictures.py sheet pictures page --live live --before before/released --keep-before page/this-version --version "$VERSION"
+          du -sh pictures page
+          { sed -n '1,8p' page/README.md; echo; echo "[See the pictures]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/store-pictures)"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "${{ needs.plan.outputs.name }}", path: pictures, if-no-files-found: error, overwrite: true, retention-days: 90, compression-level: 0 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: store-pictures-page, path: page, if-no-files-found: error, overwrite: true, retention-days: 14 }
+
+  # The page goes to a branch of its own with one commit, so it stays small and a phone can open it. No app code runs here.
+  show:
+    needs: [plan, frame]
+    if: ${{ !cancelled() && needs.frame.result == 'success' && inputs.show && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write }
+    concurrency: store-pictures-page
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: store-pictures-page, path: page }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
+          git init -q before && git -C before fetch -q --depth 1 "$url" store-pictures 2>/dev/null && git -C before checkout -q FETCH_HEAD || true
+          [ -d before/released ] && cp -R before/released page/released
+          cd page && git init -q -b store-pictures
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Store pictures $VERSION [skip ci]"
+          git push -qf "$url" store-pictures
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/store-pictures"

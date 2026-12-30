@@ -1,0 +1,19 @@
+#!/bin/bash
+# Stands in front of xcodebuild while a CI machine takes store screenshots (capture.sh puts it on the PATH).
+# SHOTS_PREBUILT=<folder with Build/Products>: a build request is answered with that finished build, so the pictures show the
+# very app the tests ran on and nothing compiles twice. Everything else goes to the real xcodebuild, with its output kept.
+real="$(xcode-select -p)/usr/bin/xcodebuild"
+dd="" build=0 prev=""
+for a in "$@"; do
+  [ "$prev" = "-derivedDataPath" ] && dd="$a"
+  [ "$a" = build ] && build=1
+  prev="$a"
+done
+if [ "$build" = 1 ] && [ -n "$dd" ] && [ -d "${SHOTS_PREBUILT:-/nonexistent}/Build/Products" ]; then
+  mkdir -p "$dd/Build" && rm -rf "$dd/Build/Products" && cp -Rc "$SHOTS_PREBUILT/Build/Products" "$dd/Build/Products" 2>/dev/null || cp -R "$SHOTS_PREBUILT/Build/Products" "$dd/Build/"
+  echo "using the finished build from ${SHOTS_PREBUILT}"
+  exit 0
+fi
+[ "$build" = 1 ] || exec "$real" "$@"
+"$real" "$@" 2>&1 | tee -a "${SHOTS_LOG:-/dev/null}"
+exit "${PIPESTATUS[0]}"
