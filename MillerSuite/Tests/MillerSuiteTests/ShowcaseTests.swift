@@ -77,6 +77,19 @@ struct ShowcaseSelectionTests {
         #expect(ids(s, offers) == ["trail", "endless", "all"])
     }
 
+    /// The panel lights the selected tile and shows its siblings only when the bundle is open too.
+    @Test func openedOnABundlesPlanTheWholeBundleIsShown() {
+        for (focus, tier, plans) in [("won.m", SuiteTier.playerWon, ["won.m", "won.y"]), ("ult.l", .ultimate, ["ult.l"])] {
+            var s = settled(offers, focus: focus)
+            #expect(s.selected == focus && s.bundle == tier)
+            #expect(ids(s, offers) == plans && ids(s, offers).contains(focus))
+            s.leaveBundle(offers: offers, featured: ["endless", "all"], preselected: "all")
+            #expect(s.bundle == nil && s.selected == "all")
+        }
+        let bought = offers.map { o in var o = o; if o.id == "won.y" { o.owned = true }; return o }
+        #expect(settled(bought, focus: "won.y").selected == "all", "a plan that is already theirs is not opened")
+    }
+
     @Test func aPickedPackJoinsThePanelWithoutPushingOutTheRecommendedOne() {
         let four = offers + [offer("room", 4)]
         var s = SuiteShowcaseSelection(); s.settle(offers: four, featured: ["all", "endless", "room"], preselected: "all", focus: nil)

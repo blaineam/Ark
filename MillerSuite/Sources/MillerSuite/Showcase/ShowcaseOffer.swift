@@ -58,6 +58,8 @@ public struct SuiteShowcaseSelection: Equatable, Sendable {
         chosen = false
         if let b = bundle, let first = Self.preferred(offers.filter { $0.bundle == b && !$0.owned }) { selected = first; return }
         bundle = nil
+        // Opened on a bundle's plan, for example from a locked app-wide feature: show that bundle's plans with this one selected.
+        if let plan = offers.first(where: { $0.id == focus && !$0.owned && $0.bundle != nil }) { bundle = plan.bundle; selected = plan.id; return }
         let own = offers.filter { $0.bundle == nil && !$0.owned }
         selected = open(focus) ?? open(preselected) ?? featured.lazy.compactMap(open).first ?? Self.preferred(own)
         // An app without purchases of its own still sells the bundles.
