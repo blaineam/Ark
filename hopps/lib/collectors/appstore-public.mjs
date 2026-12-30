@@ -68,6 +68,7 @@ export async function collect({ cfg, apps, log }) {
     if (n) rows.push({ source: 'appstore', app: name, date: today, metric: 'rating_avg', value: wsum / n });
     if (cn) rows.push({ source: 'appstore', app: name, date: today, metric: 'rating_avg_current', value: cwsum / cn });
     const r = p.us || ids.get(name);
+    if (r.price != null) rows.push({ source: 'appstore', app: name, date: today, metric: 'price', value: r.price }); // a price change voids a running sales test
     putSnapshot('appstore', name, 'listing', {
       trackId: r.trackId, version: r.version, released: r.currentVersionReleaseDate,
       firstReleased: r.releaseDate, price: r.price, formattedPrice: r.formattedPrice,

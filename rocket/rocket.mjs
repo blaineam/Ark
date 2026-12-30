@@ -395,6 +395,36 @@ async function priceOne(a, app, { price, apply, quiet }) {
   ok(`price is ${target === '0.0' ? 'free' : `$${target}`} (base ${after.baseTerritory})`);
 }
 
+// `rocket page-test <app> [plan|create|submit|start|stop] [--first <n>] [--id <test>] [--platform …] [--apply]`
+// Apple's product page test for a new order of the pictures already on the page. Read-only until --apply.
+async function cmdPageTest(name, sub = 'status', { first, id, platform = 'IOS', apply = false } = {}) {
+  const cfg = await loadConfig();
+  const app = findApp(cfg, name);
+  const { a } = await api();
+  const rec = await resolveApp(a, app.bundleId);
+  if (!rec) { err(`${app.bundleId} not found in App Store Connect`); process.exit(1); }
+  const T = await import('./lib/pagetest.mjs');
+  const live = await T.liveVersion(a, rec.id, platform);
+  if (!live) { err(`no live ${platform} version, and Apple tests only live pages`); process.exit(1); }
+  const existing = await T.listTests(a, live.id);
+  step(`${rec.attributes.name} ${live.attributes.versionString} (${platform}) — page tests`);
+  for (const t of existing) info(`${t.id}  ${t.attributes.state}  ${t.attributes.name}  ${t.attributes.startDate || 'not started'}`);
+  if (sub === 'status') { if (!existing.length) info('none'); return; }
+  if (sub === 'plan' || sub === 'create') {
+    const { plan, skipped } = await T.planReorder(a, live.id, { first: Number(first) });
+    for (const p of plan) info(`${p.locale} ${p.displayType}: ${p.screenshots.map((s) => s.attributes.fileName).join(' → ')}`);
+    for (const s of skipped) warn(`left out, ${s}`);
+    if (sub === 'plan' || !apply) { info('dry run: nothing written (create --apply makes the draft)'); return; }
+    ok(`draft ${await T.createReorderTest(a, { appId: rec.id, platform, name: `Picture ${first} first`, plan }, { log: info })}: not submitted, not started`);
+    return;
+  }
+  if (!id) { err(`which test? --id <test>`); process.exit(2); }
+  if (!apply) { info(`dry run: would ${sub} ${id} (add --apply)`); return; }
+  if (sub === 'submit') ok(`with App Review: ${await T.submitTest(a, { appId: rec.id, platform, testId: id })}`);
+  else if (sub === 'start' || sub === 'stop') { const s = await T.setStarted(a, id, sub === 'start'); ok(`${s.state} · started ${s.startDate || '—'} · ended ${s.endDate || '—'}`); }
+  else { err(`unknown: ${sub}`); process.exit(2); }
+}
+
 // `rocket promo <app> [--locale <l>|big8|all] [--apply]`
 // Promotional text is the one listing field Apple lets you change on the LIVE
 // version without a build or a review (≤170 chars). `meta` deliberately refuses
@@ -2332,6 +2362,7 @@ try {
     }); break;
     case 'price': await cmdPrice(pos[0], { all: flags.has('--all') || !pos[0], apply: flags.has('--apply'), price: pos[1] }); break;
     case 'promo': await cmdPromo(pos[0], { locale: valOf('--locale'), apply: flags.has('--apply') }); break;
+    case 'page-test': await cmdPageTest(pos[0], pos[1], { first: valOf('--first'), id: valOf('--id'), platform: valOf('--platform') || 'IOS', apply: flags.has('--apply') }); break;
     case 'draft': await cmdDraft(pos[0], pos[1]); break;
     case 'withdraw': await cmdWithdraw(pos[0], pos[1], { platform: valOf('--platform') }); break;
     case 'packs': await cmdPacks(pos[0]); break;
