@@ -89,7 +89,7 @@ export const genericSimulator = (destination) => { const m = /^platform=(\w+ Sim
 
 // A simulator's first start keeps a small machine busy for minutes (indexing, asset downloads): on a 3-core GitHub runner
 // the load passes 300, a build beside it takes three times as long, and UI tests time out. Wait until it is quiet.
-async function settle(ctx, { maxMs = 12 * 60_000, perCore = 2 } = {}) {
+async function settle(ctx, { maxMs = 6 * 60_000, perCore = 4 } = {}) {
   const t0 = Date.now(), limit = cpus().length * perCore;
   while (loadavg()[0] > limit && Date.now() - t0 < maxMs) await sleep(10_000);
   ctx.log?.(`load ${loadavg()[0].toFixed(1)} after waiting ${Math.round((Date.now() - t0) / 1000)}s for the simulator to settle`);
@@ -717,6 +717,13 @@ async function runXcodebuild(suite, ctx) {
     if (dev) spawnSync('xcrun', ['simctl', 'bootstatus', dev], { encoding: 'utf8', env, timeout: 600_000 });
     await settle(ctx);
     const own = suite.extraArgs || [];
+    // `warmup`: tests run once beforehand to wake a simulator service whose very first call can hang on a machine this
+    // small (StoreKit testing's daemon). Their result is thrown away; the suite then runs every test, these included.
+    for (const id of suite.warmup || []) {
+      const w = await capture('xcodebuild', ['test-without-building', '-xctestrun', xctestrun, '-destination', destination, `-only-testing:${id}`, '-parallel-testing-enabled', 'NO',
+        '-collect-test-diagnostics', 'never', '-test-timeouts-enabled', 'YES', '-default-test-execution-time-allowance', '60'], { cwd: abs(ctx.root, suite.cwd), env }, { ...ctx, quiet: true });
+      ctx.log?.(`warm-up ${id}: ${w.code === 0 ? 'answered' : 'did not answer, its service was restarted'}`);
+    }
     const t = await capture('xcodebuild', ['test-without-building', '-xctestrun', xctestrun, '-destination', destination, ...diagArgs,
       ...(wantCoverage ? ['-enableCodeCoverage', 'YES', '-resultBundlePath', resultBundle] : []),
       ...(own.includes('-parallel-testing-enabled') || suite.parallelTesting ? [] : ['-parallel-testing-enabled', 'NO', '-maximum-concurrent-test-simulator-destinations', '1']),

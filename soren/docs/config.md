@@ -116,6 +116,10 @@ In VM mode the app is built once per run, with every test target of the scheme, 
 those products without a second build. Group only suites with the same scheme, platform, signing, `env` and `coverage`
 setting; one that differs, or sources that changed since the build, simply gets its own build.
 
+**Small CI machines.** `SOREN_BUILD_FIRST=1` compiles before the simulator starts, waits for it to settle, then tests, with
+ten minutes for any one test. There, `warmup: ['AppTests/PurchaseTests/testLoads']` first runs the named tests once and
+ignores the result, to wake a service (StoreKit testing) whose first call can hang; the suite itself still runs every test.
+
 **Waiting is not testing.** The time a suite waits for the QA guest is reported as `waitMs`, apart from `ms`.
 
 **VM dialog watcher.** `vm.dismissDialogs` (default `true`), `vm.dialogOwners` and `vm.dialogButtons`
