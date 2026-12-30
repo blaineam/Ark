@@ -39,6 +39,47 @@ Two traps the rehearsal has caught:
   them with a plain tag only.
 - **A pre-release still becomes "Latest"** unless it is marked: pass both `--prerelease` and `--latest=false`.
 
+## Every stage first
+
+A tag releases nothing until `lint`, `build`, `unit`, `qa`, `e2e` and `cross-device` passed in full on that exact commit.
+Give the channel action's job `actions: write` and leave its `stages` input on. `.release.json` says which workflow holds
+each stage:
+
+```json
+"stages": {
+  "lint": [{ "workflow": "ci.yml", "jobs": "lint*", "always": true }],
+  "qa": [{ "workflow": "qa.yml", "jobs": "qa*" }],
+  "cross-device": "Runs on one device at a time."
+}
+```
+
+A test workflow that can test only what changed takes the input `scope` (`changed` or `full`) and titles its run
+`Full run …` when everything ran. Anything else doesn't count, and a missing full run is started at the tag. `always` marks
+a workflow that has no partial mode. A sentence in place of a list is printed with every release.
+
+## Versions
+
+Semantic versioning, read from the changelog: under the unreleased heading a fix makes a patch, something new a minor, a
+breaking change a major version. The number is never below the one in the project's files.
+
+- `version.mjs next`: which version comes next. `get`, `set 1.4.0`, `notes 1.4.0` and `build` do what they say.
+- `release/cut`: the button. It picks the number, writes it, tags it and starts the pipelines at the tag. `kind` is `rc` or
+  `release`, `version` overrides the number.
+- `release/stamp`: writes the tag's number into the files of a build, without a commit.
+- `release/next`: after a plain release main moves on, and the changelog's unreleased part gets its number. The push uses the
+  run's own token, so it starts no other run and no release.
+- `release/notes`: GitHub's release notes from the changelog. A plain release nobody described stops.
+
+`"together": ["v", "android-v"]` gives several products of one repository the same number.
+
+## Store text and pictures
+
+`release/text` reads the store text named in `.release.json`. Apple's text may name no other platform, and Google Play's
+may mention nothing paid when the app is free there (`"playIsFree": true`).
+
+`store-pictures/` holds finished pictures. `store-pictures.mjs approved` is true only when the folder is exactly what was
+looked at and approved. Otherwise the stores keep what they have, and an rc never sends any.
+
 ## On the Mac
 
 `rocket ship <App>` reads the version tag on the commit that is checked out: an rc goes to TestFlight (and with `--aab` to

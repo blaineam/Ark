@@ -10,4 +10,7 @@ runs:
     - shell: bash
       env:
         CONFIG: ${{ inputs.config }}
-      run: python3 "$GITHUB_ACTION_PATH/rehearse.py" . --config "$CONFIG"
+      # The first line lets the rehearsal cut its own network off, which Ubuntu forbids by default.
+      run: |
+        sudo -n sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null || true
+        python3 "$GITHUB_ACTION_PATH/rehearse.py" . --config "$CONFIG"

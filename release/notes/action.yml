@@ -1,0 +1,18 @@
+name: Release notes from the changelog
+description: Writes what CHANGELOG.md says about a version (or, before it has a heading, its unreleased part) to a file. A plain release nobody described stops here; an rc gets a short line instead. Needs a checkout.
+inputs:
+  version: { description: X.Y.Z, required: true }
+  testers: { description: "The channel action's testers output", default: 'false' }
+  prefix: { description: The tag prefix, default: v }
+  file: { description: Where to write them, default: release-notes.md }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: { VERSION: "${{ inputs.version }}", TESTERS: "${{ inputs.testers }}", PREFIX: "${{ inputs.prefix }}", FILE: "${{ inputs.file }}" }
+      run: |
+        if node "$GITHUB_ACTION_PATH/../version.mjs" notes "$VERSION" --prefix "$PREFIX" > notes.tmp; then
+          { [ "$TESTERS" != true ] || printf '%s\n\n' "Release candidate for $VERSION, for testers."; head -c 118000 notes.tmp; } > "$FILE"
+        elif [ "$TESTERS" = true ]; then echo "Release candidate for $VERSION, for testers." > "$FILE"
+        else exit 1; fi
+        rm -f notes.tmp

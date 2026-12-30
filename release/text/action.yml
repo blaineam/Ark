@@ -1,0 +1,9 @@
+name: Store text check
+description: Apple's text names no other platform, and Google Play text names nothing paid when the app is free there. Which files hold it is in .release.json ("storeText"). Also says which version comes next.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        node "$GITHUB_ACTION_PATH/../store-text.mjs"
+        echo "The changelog makes the next version $(node "$GITHUB_ACTION_PATH/../version.mjs" next)." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"

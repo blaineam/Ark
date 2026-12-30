@@ -1,0 +1,11 @@
+name: Stamp the version
+description: On a release tag, writes the tag's X.Y.Z into every version file .release.json names, so the build carries the number of its tag even when the project says another. Does nothing on a branch. Put it right after the checkout.
+inputs:
+  prefix: { description: The tag prefixes this workflow releases, default: v }
+  counter: { description: "'true' when tags carry a release counter (web-vX.Y.Z-N)", default: 'false' }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: { REF: "${{ github.ref }}", PREFIX: "${{ inputs.prefix }}", COUNTER: "${{ inputs.counter }}" }
+      run: node "$GITHUB_ACTION_PATH/../stamp.mjs"

@@ -13,6 +13,9 @@ inputs:
   counter:
     description: "'true' when tags carry a release counter (web-vX.Y.Z-N)"
     default: 'false'
+  stages:
+    description: "'false' only for a workflow that sends nothing out. Otherwise a release tag waits until lint, build, unit, qa, e2e and cross-device passed in full on its commit (.release.json), and stops here if one did not. The job needs permissions contents: read and actions: write."
+    default: 'true'
 outputs:
   channel: { description: "production, testers or none", value: "${{ steps.c.outputs.channel }}" }
   production: { description: "'true' only for a plain version tag. Gate everything public on this.", value: "${{ steps.c.outputs.production }}" }
@@ -39,3 +42,12 @@ runs:
         [ -z "$VERSION" ] || args+=(--version "$VERSION")
         [ "$COUNTER" != true ] || args+=(--counter)
         node "$GITHUB_ACTION_PATH/channel.mjs" "${args[@]}"
+    - id: stages
+      name: Every stage passed on this commit
+      if: steps.c.outputs.release == 'true' && inputs.stages == 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        TAG: ${{ steps.c.outputs.tag }}
+        PREFIX: ${{ steps.c.outputs.prefix }}
+      run: node "$GITHUB_ACTION_PATH/stages.mjs"

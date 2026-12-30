@@ -1,0 +1,15 @@
+name: Move main to the next version
+description: After a plain release went out, main's version files move past it (1.4.0 → 1.4.1, never back) and the changelog's unreleased part gets the released number. Does nothing for an rc. The job needs contents write and a checkout of any ref with its token kept.
+inputs:
+  version: { description: The X.Y.Z that just went out, required: true }
+  production: { description: "The channel action's production output", required: true }
+  prefix: { description: The tag's prefix, default: v }
+  branch: { description: The branch to move, default: main }
+  note: { description: "Added to the commit message, for a build service that starts on every push: '[ci skip]'", default: '' }
+runs:
+  using: composite
+  steps:
+    - if: inputs.production == 'true'
+      shell: bash
+      env: { VERSION: "${{ inputs.version }}", PREFIX: "${{ inputs.prefix }}", BRANCH: "${{ inputs.branch }}", NOTE: "${{ inputs.note }}" }
+      run: bash "$GITHUB_ACTION_PATH/../next.sh"

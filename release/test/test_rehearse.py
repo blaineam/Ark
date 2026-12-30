@@ -1,6 +1,6 @@
 """The rehearsal must catch a leak, a missing place and an unnamed place, and pass a workflow that follows the rule.
 python3 -m unittest discover -s release/test"""
-import subprocess, sys, tempfile, unittest
+import json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -40,8 +40,20 @@ jobs:
 """
 
 
+TESTS = """
+run-name: "${{ inputs.scope == 'full' && 'Full run' || 'Changed parts' }} ${{ github.ref_name }}"
+on: { push: { branches: [main] }, workflow_dispatch: { inputs: { scope: { default: changed } } } }
+jobs:
+  lint: { runs-on: ubuntu-latest, steps: [] }
+  qa: { name: "qa / ${{ matrix.suite }}", runs-on: ubuntu-latest, steps: [] }
+"""
+STAGES = {**{s: "not in this test" for s in rehearse.STAGES}, "lint": [{"workflow": "tests.yml", "jobs": "lint"}], "qa": [{"workflow": "tests.yml", "jobs": "qa / iphone"}]}
+READY = {".release.json": json.dumps({"stages": STAGES}), ".github/workflows/tests.yml": TESTS}
+
+
 class Rehearse(unittest.TestCase):
     def run_case(self, workflow, cfg=CONFIG, files=()):
+        files = {**READY, **dict(files)}
         with tempfile.TemporaryDirectory() as d:
             w = Path(d) / ".github/workflows"; w.mkdir(parents=True)
             (w / "release.yml").write_text(workflow)
@@ -49,6 +61,32 @@ class Rehearse(unittest.TestCase):
             subprocess.run(["git", "init", "-q", d], check=True)
             rows, bad = rehearse.check(d, cfg)
             return {title: got for title, _, _, got, _ in rows}, "\n".join(bad)
+
+    def test_a_failed_stage_stops_every_tag(self):
+        rows, _ = self.run_case(GOOD)
+        self.assertEqual([rows["v1.2.3-rc.1 with a failed stage"], rows["v1.2.3 with a failed stage"]], [[], []])
+        leaky = GOOD.replace("needs: channel\n    if: needs.channel.outputs.release == 'true'", "needs: channel\n    if: always() && startsWith(github.ref, 'refs/tags/v')")
+        _, bad = self.run_case(leaky)
+        self.assertIn("v1.2.3-rc.1 with a failed stage: still reached pre-release", bad)
+        _, bad = self.run_case(GOOD.replace("uses: blaineam/ark/release@main", "uses: blaineam/ark/release@main\n        with: { stages: 'false' }"))
+        self.assertIn("nothing waits for the stages", bad)
+
+    def test_a_stage_inside_the_release_must_hold_it_back(self):
+        inside = {".release.json": json.dumps({"stages": {**STAGES, "unit": [{"inside": "release/tests"}]}})}
+        good = GOOD.replace("  publish:\n    needs: channel", "  tests: { needs: channel, runs-on: ubuntu-latest, steps: [] }\n  publish:\n    needs: [channel, tests]")
+        rows, bad = self.run_case(good, files=inside)
+        self.assertEqual((bad, rows["v1.2.3 with release/tests failed"]), ("", []))
+        _, bad = self.run_case(good.replace("needs: [channel, tests]", "needs: channel"), files=inside)
+        self.assertIn("v1.2.3-rc.1 with release/tests failed: still reached pre-release", bad)
+
+    def test_the_stages_must_be_real(self):
+        def why(stages, tests=TESTS): return self.run_case(GOOD, files={".release.json": json.dumps({"stages": stages}), ".github/workflows/tests.yml": tests})[1]
+        self.assertIn("says nothing about e2e", why({k: v for k, v in STAGES.items() if k != "e2e"}))
+        self.assertIn("there is no workflow gone.yml", why({**STAGES, "qa": [{"workflow": "gone.yml"}]}))
+        self.assertIn("no job in tests.yml is called unit*", why({**STAGES, "unit": [{"workflow": "tests.yml", "jobs": "unit*"}]}))
+        self.assertIn("doesn't say Full run", why(STAGES, TESTS.replace("Full run", "All")))
+        self.assertIn("has no scope input", why(STAGES, TESTS.replace("scope: {", "what: {")))
+        self.assertIn("can't be started for a tag", why(STAGES, TESTS.replace(", workflow_dispatch: { inputs: { scope: { default: changed } } }", "")))
 
     def test_a_workflow_that_follows_the_rule_passes(self):
         rows, bad = self.run_case(GOOD)

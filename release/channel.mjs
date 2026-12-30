@@ -50,7 +50,7 @@ export function outputs(c) {
     release: String(c.channel !== 'none'),     // a release tag of either kind
     prerelease: String(!production),           // for GitHub's pre-release flag
     latest: String(production),                // for GitHub's "Latest" label
-    tag: c.tag, version: c.version, core: c.core,
+    tag: c.tag, prefix: c.prefix, version: c.version, core: c.core,
   };
 }
 

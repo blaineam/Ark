@@ -1,0 +1,20 @@
+name: Cut a release
+description: Works out the next version from the changelog, tags it (rc for testers, plain for everyone) and starts the pipelines at the tag. Run it from main, after a checkout with fetch-depth 0. The job needs permissions contents and actions write.
+inputs:
+  kind: { description: rc or release, required: true }
+  version: { description: "X.Y.Z, only to overrule the changelog", default: '' }
+  prefix: { description: The tag prefix, default: '' }
+  dry-run: { description: "'true' only works out the numbers and says what would happen", default: 'false' }
+outputs:
+  tag: { description: "The new tag, or tags with a space between them", value: "${{ steps.c.outputs.tag }}" }
+  version: { description: X.Y.Z, value: "${{ steps.c.outputs.version }}" }
+  rc: { description: "The rc number, empty for a release", value: "${{ steps.c.outputs.rc }}" }
+runs:
+  using: composite
+  steps:
+    - id: c
+      shell: bash
+      env: { KIND: "${{ inputs.kind }}", VERSION: "${{ inputs.version }}", PREFIX: "${{ inputs.prefix }}", DRY: "${{ inputs.dry-run }}", GH_TOKEN: "${{ github.token }}" }
+      run: |
+        args=("$KIND"); [ -z "$VERSION" ] || args+=(--version "$VERSION"); [ -z "$PREFIX" ] || args+=(--prefix "$PREFIX"); [ "$DRY" != true ] || args+=(--dry-run)
+        node "$GITHUB_ACTION_PATH/../cut.mjs" "${args[@]}"

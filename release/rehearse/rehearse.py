@@ -27,7 +27,7 @@ TOOLS = ("gh git curl wget ssh scp rsync ssh-keyscan xcrun altool bundle fastlan
          "winget msstore flatpak-builder makepkg cargo sudo apt-get brew node python python3 sleep apksigner").split()
 SCRIPTS = r"(asc|play|msstore|store|submit|publish|autosubmit)[\w-]*\.(mjs|js|py|ts)\b"
 # A step that decides something or sends something. Everything else is building, and is skipped.
-DECIDES = re.compile(r"channel\.mjs|GITHUB_OUTPUT|GITHUB_ENV|GITHUB_REF|\$\{?(REF|TAG)\b")
+DECIDES = re.compile(r"channel\.mjs|/\.\./(next\.sh|stamp\.mjs|cut\.mjs)|version\.mjs|GITHUB_OUTPUT|GITHUB_ENV|GITHUB_REF|\$\{?(REF|TAG)\b")
 SENDS = re.compile(r"\bgh (release|api|workflow|pr|repo)\b|\bgit\b[^\n]*\b(push|clone)\b|\bcurl\b[^\n]*\s(-X|--request|-d|--data[\w-]*|--json|-F|--form|-T|--upload-file)\b|\baltool\b|\bwrangler\b|\bfastlane\b|\bsupply\b|\bssh\b|\bscp\b|"
                    r"\brsync\b|\bmsstore\b|\bnpm publish\b|\bcargo publish\b|\bdocker push\b|\baws\b|\brclone\b|" + SCRIPTS)
 # A step whose whole job is to stop the run ("echo ...; exit 1" behind an if:) decides too.
@@ -36,7 +36,7 @@ STOPS = re.compile(r"\A(\s*echo [^\n|]*(\n|;))*\s*exit [1-9]\d*\s*\Z")
 BUILDS = re.compile(r"\b(cargo (build|test|zigbuild|install|tauri|ndk)|rustup|xcodebuild|security (create|import|set)|hdiutil|codesign|gradlew|sdkmanager|makeappx|swift build|go build)\b")
 # Actions that only prepare, build or keep files inside the run.
 QUIET = re.compile(r"^(actions/(checkout|setup-[\w-]+|cache(/\w+)?|(upload|download)-artifact|attest[\w-]*|configure-pages|upload-pages-artifact)|dtolnay/rust-toolchain|Swatinem/rust-cache|"
-                   r"android-actions/setup-android|gradle/[\w/-]+|maxim-lobanov/setup-xcode|taiki-e/install-action|msys2/setup-msys2|flatpak/[\w/-]+|dorny/paths-filter|"
+                   r"android-actions/setup-android|docker/setup-[\w-]+|gradle/[\w/-]+|maxim-lobanov/setup-xcode|taiki-e/install-action|msys2/setup-msys2|flatpak/[\w/-]+|dorny/paths-filter|"
                    r"reactivecircus/android-emulator-runner|signpath/github-action-submit-signing-request|SignPath/[\w-]+|anchore/[\w-]+|sigstore/cosign-installer|ilammy/[\w-]+)@", re.I)
 
 
@@ -114,8 +114,9 @@ def template(repo):
 
 
 class Rehearsal:
-    def __init__(self, repo, cfg, ref, event, variables, verbose=False, inputs=None):
+    def __init__(self, repo, cfg, ref, event, variables, verbose=False, inputs=None, stages="pass"):
         self.repo, self.cfg, self.ref, self.event, self.verbose = Path(repo), cfg, ref, event, verbose
+        self.stages, self.gated, self.broken = stages, 0, []
         self.vars, self.inputs = Null(variables), inputs or {}
         self.effects, self.notes, self.failures = [], [], []
         self.tmp = Path(tempfile.mkdtemp(prefix="rehearse-"))
@@ -188,6 +189,7 @@ class Rehearsal:
         where = f"{wf}/{name}"
         if not condition(job.get("if"), {**ctx, "strategy": Null(), "matrix": Null()}, status):
             self.notes.append(f"{where}: skipped"); return {"result": "skipped", "outputs": Null()}
+        if where == self.stages: self.broken.append(where); return {"result": "failure", "outputs": Null()}
         strat = fill(job.get("strategy") or {}, {**ctx, "matrix": Null()})
         result, outputs = "success", Null()
         for m in self.matrix(strat.get("matrix")):
@@ -261,7 +263,8 @@ class Rehearsal:
             if not condition(s.get("if"), sctx, status):
                 ctx["steps"][sid] = {"outcome": "skipped", "conclusion": "skipped", "outputs": Null()}; continue
             canned = Null((self.cfg.get("outputs") or {}).get(f"{where}/{sid}") or {})
-            if "uses" in s: ok, outs = self.action(at, s, sctx, senv, temp)
+            if sid == "stages" and "stages.mjs" in s.get("run", ""): self.gated += 1; ok, outs = self.stages != "fail", {}
+            elif "uses" in s: ok, outs = self.action(at, s, sctx, senv, temp)
             else: ok, outs = self.shell(at, s, sctx, senv, env, temp, shell0, osname, cwd)
             outs = Null({**outs, **{k: to_str(fill(v, sctx)) for k, v in canned.items()}})
             soft = truthy(fill(s.get("continue-on-error"), sctx))
@@ -271,7 +274,7 @@ class Rehearsal:
 
     def action(self, at, s, ctx, env, temp):
         uses, given = s["uses"].replace("$/", "./"), fill(s.get("with") or {}, ctx)
-        if re.match(r"(?i)^blaineam/ark/release(@|$)", uses): return self.composite(at, RELEASE / "action.yml", given, ctx, env, temp)
+        if m := re.match(r"(?i)^blaineam/ark/release((?:/[\w-]+)?)(@|$)", uses): return self.composite(at, RELEASE / m.group(1).strip("/") / "action.yml", given, ctx, env, temp)
         if uses.startswith("./"):
             p = self.work / uses
             f = next((p / n for n in ("action.yml", "action.yaml") if (p / n).exists()), None)
@@ -325,7 +328,7 @@ class Rehearsal:
         for f in files.values(): f.touch()
         self.log.write_text("")
         e = {"HOME": str(temp), "LANG": "C.UTF-8", "TERM": "dumb", "RUNNER_TEMP": str(temp), "RUNNER_OS": osname, "CI": "true", "GITHUB_ACTIONS": "true",
-             "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "x", "GIT_AUTHOR_EMAIL": "x@x", "GIT_COMMITTER_NAME": "x", "GIT_COMMITTER_EMAIL": "x@x",
+             "GIT_CONFIG_GLOBAL": str(temp / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "x", "GIT_AUTHOR_EMAIL": "x@x", "GIT_COMMITTER_NAME": "x", "GIT_COMMITTER_EMAIL": "x@x",
              **self.std(ctx), **{k: to_str(v) for k, v in jobenv.items()}, **{k: to_str(v) for k, v in senv.items()}, **{k: str(v) for k, v in files.items()},
              "PATH": f"{self.stubs}:{os.environ['PATH']}", "REHEARSE_REAL_PATH": os.environ["PATH"], "REHEARSE_STUBS": str(self.stubs), "REHEARSE_LOG": str(self.log),
              "REHEARSE_SCRIPTS": self.cfg.get("scripts", SCRIPTS).replace(r"\b", "").replace(r"[\w-]", "[A-Za-z0-9_-]"),
@@ -385,8 +388,8 @@ def project_version(repo, spec):
     return m.group(1)
 
 
-def play(repo, cfg, ref, event="push", workflows=None, variables=None, verbose=False, inputs=None):
-    r = Rehearsal(repo, cfg, ref, event, variables or {}, verbose, inputs)
+def play(repo, cfg, ref, event="push", workflows=None, variables=None, verbose=False, inputs=None, stages="pass"):
+    r = Rehearsal(repo, cfg, ref, event, variables or {}, verbose, inputs, stages)
     try:
         ran = []
         for p in sorted((r.work / ".github/workflows").glob("*.y*ml")):
@@ -411,7 +414,38 @@ def classify(effects, dests, ignore):
 
 
 IGNORE = [r"^gh release (view|list|download)\b", r"^gh api (?!.*(-X|--method) ?(POST|PATCH|PUT|DELETE))(?!.* -[fF] )", r"^gh (run|attestation) ", r"^(apt-get|brew|sudo|npm (ci|install)|cargo|bundle (install|config)|docker (run|build))\b",
-          r"^(curl|wget)\b(?!.*(-X ?(POST|PUT|PATCH|DELETE)|--request|--data|-d |-F |--form|-T |--upload-file))", r"^python3? -m pip\b", r"^git clone\b", r"^apksigner verify\b", r"^npx --yes [\w@./-]+ --version\b"]
+          r"^(curl|wget)\b(?!.*(-X ?(POST|PUT|PATCH|DELETE)|--request|--data|-d |-F |--form|-T |--upload-file))", r"^python3? -m pip\b", r"^git clone\b", r"^apksigner verify\b", r"^npx --yes [\w@./-]+ --version\b",
+          r"^npm audit\b", r"^xcrun simctl\b", r"^(node )?--check \S+$"]
+
+
+STAGES = ["lint", "build", "unit", "qa", "e2e", "cross-device"]
+
+
+def check_stages(repo, prefix):
+    """.release.json names a real, startable workflow for each stage, or says why there is none."""
+    f = Path(repo) / ".release.json"
+    if not f.exists(): return ["there is no .release.json, so nothing says which stages must pass before a release"]
+    cfg = json.loads(f.read_text()); stages = {**cfg, **cfg.get("products", {}).get(prefix, {})}.get("stages") or {}
+    bad = [f".release.json: unknown stage {s}" for s in stages if s not in STAGES] + [f".release.json says nothing about {s}" for s in STAGES if not stages.get(s)]
+    for stage, checks in stages.items():
+        for c in checks if isinstance(checks, list) else []:
+            if "inside" in c: continue
+            w = Path(repo) / ".github/workflows" / c["workflow"]
+            if not w.exists(): bad.append(f"{stage}: there is no workflow {c['workflow']}"); continue
+            doc = yaml.safe_load(w.read_text()); on = doc.get(True, doc.get("on"))
+            if not (isinstance(on, dict) and "workflow_dispatch" in on): bad.append(f"{stage}: {c['workflow']} can't be started for a tag (add workflow_dispatch)"); continue
+            if any(triggered_by_tag(on, f"{prefix}1.2.3{x}") for x in ("", "-rc.1", "-1")): bad.append(f"{stage}: {c['workflow']} itself releases {prefix} tags, so it can't be what they wait for")
+            if not c.get("always"):
+                if "inputs" not in c and "scope" not in ((on["workflow_dispatch"] or {}).get("inputs") or {}): bad.append(f"{stage}: {c['workflow']} has no scope input")
+                if "Full run" not in str(doc.get("run-name", "")): bad.append(f"{stage}: {c['workflow']} doesn't say Full run in its run-name")
+            names = [str(j.get("name", k)) for k, j in doc["jobs"].items()]
+            pat = c.get("jobs", "*").lower()
+            # A name with an expression, or a called workflow ("job / its job"), is only known when it runs.
+            def like(x, job):
+                x = re.sub(r"\$\{\{.*?\}\}", "*", x.lower()) + (" / *" if "uses" in job else "")
+                return fnmatch.fnmatchcase(x, pat) or fnmatch.fnmatchcase(pat, x) or "*" in x and x.split("*")[0] and pat.split("*")[0].startswith(x.split("*")[0])
+            if not any(like(x, j) for x, j in zip(names, doc["jobs"].values())): bad.append(f"{stage}: no job in {c['workflow']} is called {c.get('jobs', '*')}")
+    return bad
 
 
 def check(repo, cfg, verbose=False):
@@ -431,17 +465,22 @@ def check(repo, cfg, verbose=False):
             if fam.get("beta"): cases.append(("rc", f"refs/tags/{tagv}-beta.1", "push", None, v))
         v = sets[0]
         cases += [("typo", f"refs/tags/{prefix}{version}{suffix}{t}", "push", None, v) for t in ("-rc1", "-finish.1")]
-        with ThreadPoolExecutor(8) as pool: plays = list(pool.map(lambda c: play(repo, cfg, c[1], c[2], c[3], c[4], verbose), cases))
+        cases += [("red", f"refs/tags/{prefix}{version}{suffix}{t}", "push", None, v) for t in ("-rc.1", "")]
+        bad += check_stages(repo, prefix)
+        with ThreadPoolExecutor(8) as pool: plays = list(pool.map(lambda c: play(repo, cfg, c[1], c[2], c[3], c[4], verbose, stages="fail" if c[0] == "red" else "pass"), cases))
         for (kind, ref, event, wfs, variables), (ran, r) in zip(cases, plays):
             got, unknown = classify(r.effects, dests, ignore)
             hit_pub = [d["name"] for d in public if d["name"] in got]
-            title = ref.split("/", 2)[2] + (f"  {variables}" if len(sets) > 1 else "")
+            title = ref.split("/", 2)[2] + (" with a failed stage" if kind == "red" else "") + (f"  {variables}" if len(sets) > 1 else "")
             problems = [f"{title}: sent somewhere the config doesn't name: {at} → {t}" for at, t in unknown]
             if kind == "rc":
                 problems += [f"{title}: a tester tag reached {n}: {got[n][0][0]} → {got[n][0][1]}" for n in hit_pub]
                 problems += [f"{title}: testers don't get {d['name']}" for d in testers if d["name"] not in got and d["name"] not in unused]
             elif kind == "plain":
                 problems += [f"{title}: everyone doesn't get {d['name']}" for d in public if d["name"] not in got and d["name"] not in unused]
+            elif kind == "red":
+                problems += [f"{title}: still reached {n}: {got[n][0][0]}" for n in got]
+                if not r.gated: problems.append(f"{title}: nothing waits for the stages")
             else:
                 problems += [f"{title}: a mistyped tag reached {n}: {got[n][0][0]}" for n in got]
             if kind in ("rc", "plain"): problems += [f"{title}: failed: {f}" for f in r.failures]
@@ -453,6 +492,32 @@ def check(repo, cfg, verbose=False):
                 for at, t in r.effects: print(f"  {at}\n      → {t[:300]}")
                 for n in r.notes: print(f"  · {n}")
                 for f in r.failures: print(f"  ! {f}")
+        # The test workflows, started in full at the tag, only test.
+        rel = json.loads(f.read_text()) if (f := Path(repo) / ".release.json").exists() else {}
+        stages = {**rel, **rel.get("products", {}).get(prefix, {})}.get("stages") or {}
+        # A stage that runs inside the release itself: break its job, and nothing may go out.
+        for where in sorted({c["inside"] for v2 in stages.values() if isinstance(v2, list) for c in v2 if "inside" in c}):
+            for t in ("-rc.1", ""):
+                title = f"{prefix}{version}{suffix}{t} with {where} failed"
+                _, r = play(repo, cfg, f"refs/tags/{prefix}{version}{suffix}{t}", variables=v, verbose=verbose, stages=where)
+                got, _ = classify(r.effects, dests, ignore)
+                p = [f"{title}: still reached {n}: {got[n][0][0]}" for n in got] + ([] if r.broken else [f"{title}: no such job ran"])
+                rows.append((title, "red", [], sorted(got), p)); bad += p
+        tests = sorted({c["workflow"] for v2 in stages.values() if isinstance(v2, list) for c in v2 if "workflow" in c and (Path(repo) / ".github/workflows" / c["workflow"]).exists()})
+        if tests:
+            _, r = play(repo, cfg, f"refs/tags/{prefix}{version}{suffix}", "workflow_dispatch", tests, v, verbose, {"scope": "full"})
+            got, unknown = classify(r.effects, dests, ignore)
+            p = [f"the tests at {prefix}{version}{suffix} reached {n}: {got[n][0][0]}" for n in got] + [f"the tests at {prefix}{version}{suffix}: sent somewhere: {at} → {t}" for at, t in unknown]
+            rows.append((f"tests at {prefix}{version}{suffix}", "tests", tests, sorted(got), p)); bad += p
+        # The cut-release button starts the workflows .release.json names, by hand at the tag. They must do what the tag itself does.
+        if flows := {**rel, **rel.get("products", {}).get(prefix, {})}.get("workflows"):
+            for t in ("-rc.1", ""):
+                tag = f"{prefix}{version}{suffix}{t}"
+                names = [w if isinstance(w, str) else w["workflow"] for w in flows]; given = {k: x for w in flows if isinstance(w, dict) for k, x in w.get("inputs", {}).items()}
+                _, pushed = play(repo, cfg, f"refs/tags/{tag}", variables=v); _, r = play(repo, cfg, f"refs/tags/{tag}", "workflow_dispatch", names, v, verbose, given)
+                want, got = set(classify(pushed.effects, dests, ignore)[0]), set(classify(r.effects, dests, ignore)[0])
+                p = [f"{tag} from the cut-release button: misses {n}" for n in sorted(want - got)] + [f"{tag} from the cut-release button: also reached {n}" for n in sorted(got - want)] + [f"{tag} from the cut-release button: failed: {f}" for f in r.failures]
+                rows.append((f"{tag} from the cut-release button", "cut", names, sorted(got), p)); bad += p
         # The same workflows by hand: at each tag (that is how "cut a release" buttons start them) and from the main branch.
         ran, _ = play(repo, cfg, f"refs/tags/{prefix}{version}{suffix}", variables=v)
         manual = [w for w in ran if (lambda on: isinstance(on, dict) and "workflow_dispatch" in on)((lambda d: d.get(True, d.get("on")))(yaml.safe_load((Path(repo) / ".github/workflows" / w).read_text())))]
