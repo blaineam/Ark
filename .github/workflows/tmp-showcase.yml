@@ -4,58 +4,16 @@ on:
     branches: [tmp/showcase-run]
 permissions:
   contents: read
+  checks: write
 concurrency: { group: showcase-run, cancel-in-progress: true }
 jobs:
   check:
     runs-on: ${{ matrix.image }}
     timeout-minutes: 120
-    strategy: { fail-fast: false, matrix: { image: [macos-15, macos-26] } }
-    defaults: { run: { shell: "bash {0}" } }
+    strategy: { fail-fast: false, matrix: { include: [{ image: macos-15, devices: "phone small" }, { image: macos-26, devices: "mac ipad" }] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
-      - run: best="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"; sudo xcode-select -s "$best/Contents/Developer"; xcodebuild -version; brew install -q xcodegen >/dev/null 2>&1; cp MillerSuite/Demo/round.sh MillerSuite/Demo/shots.sh /tmp/
-      - run: bash /tmp/round.sh 1
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "round-1-${{ matrix.image }}", path: /tmp/round-1, retention-days: 3, if-no-files-found: ignore }
-      - run: bash /tmp/round.sh 2
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "round-2-${{ matrix.image }}", path: /tmp/round-2, retention-days: 3, if-no-files-found: ignore }
-      - run: bash /tmp/round.sh 3
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "round-3-${{ matrix.image }}", path: /tmp/round-3, retention-days: 3, if-no-files-found: ignore }
-      - run: bash /tmp/round.sh 4
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "round-4-${{ matrix.image }}", path: /tmp/round-4, retention-days: 3, if-no-files-found: ignore }
-      - run: bash /tmp/round.sh 5
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "round-5-${{ matrix.image }}", path: /tmp/round-5, retention-days: 3, if-no-files-found: ignore }
-      - run: bash /tmp/round.sh 6
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "round-6-${{ matrix.image }}", path: /tmp/round-6, retention-days: 3, if-no-files-found: ignore }
-      - run: bash /tmp/round.sh 7
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "round-7-${{ matrix.image }}", path: /tmp/round-7, retention-days: 3, if-no-files-found: ignore }
-      - run: '[ -f /tmp/green ] && bash /tmp/shots.sh phone || true'
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "shots-phone-${{ matrix.image }}", path: /tmp/shots-phone, retention-days: 3, if-no-files-found: ignore }
-      - run: '[ -f /tmp/green ] && bash /tmp/shots.sh mac || true'
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "shots-mac-${{ matrix.image }}", path: /tmp/shots-mac, retention-days: 3, if-no-files-found: ignore }
-      - run: '[ -f /tmp/green ] && bash /tmp/shots.sh ipad || true'
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "shots-ipad-${{ matrix.image }}", path: /tmp/shots-ipad, retention-days: 3, if-no-files-found: ignore }
-      - run: '[ -f /tmp/green ] && bash /tmp/shots.sh small || true'
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: "shots-small-${{ matrix.image }}", path: /tmp/shots-small, retention-days: 3, if-no-files-found: ignore }
+      - run: best="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"; sudo xcode-select -s "$best/Contents/Developer"; xcodebuild -version; brew install -q xcodegen >/dev/null 2>&1; cp MillerSuite/Demo/live.sh /tmp/live.sh
+      - run: bash /tmp/live.sh ${{ matrix.devices }}
+        env: { GH_TOKEN: "${{ github.token }}" }
