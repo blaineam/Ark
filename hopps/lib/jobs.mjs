@@ -225,7 +225,7 @@ Reply with ONLY a JSON object:
   set(job.id, { status: 'done', summary: j.summary || r.text.slice(0, 400) });
 }
 
-async function repoFor(cfg, appName) {
+export async function repoFor(cfg, appName) {
   const app = (await loadApps(cfg)).find((a) => a.name === appName);
   const proj = cfg.projects?.[appName]?.replace?.(/^~(?=\/)/, process.env.HOME);
   const dir = app?.repoDir || app?.dir || proj;
@@ -233,7 +233,7 @@ async function repoFor(cfg, appName) {
   return git(dir, 'rev-parse', '--show-toplevel');
 }
 
-async function defaultBranch(repo) {
+export async function defaultBranch(repo) {
   const ref = await git(repo, 'symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD').catch(() => '');
   return ref ? ref.replace('refs/remotes/origin/', '') : 'main';
 }

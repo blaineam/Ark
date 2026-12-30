@@ -123,6 +123,9 @@ export const DEFAULTS = {
     autoFixCrashesPerDay: 3,
     autoFixCrashesMinConfidence: 0.75,
     crashTriageModel: 'haiku',
+    // `hopps crashes` for a scheduled session that fixes crashes with nobody there. It lists facts rebuilt from each
+    // report (numbers, fixed words, places in your own code), never the report's text. lib/crash-facts.mjs
+    unattendedCrashFixes: false,
   },
   // crashes.inAppPrefixes: { "MyApp": ["org.example.shared."] } — extra Java/Kotlin packages that count as the app's own code.
   crashes: { inAppPrefixes: {} },

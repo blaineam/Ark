@@ -292,6 +292,8 @@ ${c.bold('usage')}: hopps <command>
   collect [name|all]   run collectors now (appstore-public asc play msstore cloudflare social mail)
   fix <app> "<what>"   queue a Claude fix job (the daemon runs it)
   jobs                 list recent jobs
+  crashes [try <ref>]  open crashes as facts an unattended session may read (jobs.unattendedCrashFixes);
+                       try counts one attempt at a fix
   approve <id>         commit + push an awaiting fix
   reject <id>          discard a fix and its worktree
   digest               queue an AI portfolio digest
@@ -420,6 +422,15 @@ switch (cmd) {
   case 'jobs': {
     open();
     for (const j of all('SELECT id, kind, app, status, risk, commit_sha, title FROM jobs ORDER BY id DESC LIMIT 25')) console.log(`#${String(j.id).padEnd(4)} ${j.kind.padEnd(7)} ${String(j.status).padEnd(18)} ${String(j.risk || '').padEnd(7)} ${j.commit_sha || ''} ${j.title}`);
+    break;
+  }
+  case 'crashes': {
+    open();
+    const { crashFacts, attempt } = await import('./lib/crash-facts.mjs');
+    if (pos[0] === 'try') { console.log(JSON.stringify({ ref: String(pos[1]), attempts: attempt(String(pos[1])) })); break; }
+    const cfg = await loadConfig();
+    const { defaultBranch, repoFor } = await import('./lib/jobs.mjs');
+    console.log(JSON.stringify(await crashFacts({ cfg, apps: await loadApps(cfg), repoFor: (name) => repoFor(cfg, name), branch: defaultBranch }), null, 1));
     break;
   }
   case 'approve': { open(); const { ship } = await import('./lib/jobs.mjs'); await ship(Number(pos[0])); ok(`job #${pos[0]} shipped`); break; }
