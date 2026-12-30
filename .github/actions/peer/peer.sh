@@ -8,7 +8,7 @@
 set -euo pipefail
 cmd="${1:?}"; name="${PEER_NAME:-${2:-}}"
 dir="$RUNNER_TEMP/peer-$name"; port=2222
-say() { echo "[peer $name] $*"; }
+say() { echo "[peer $name] $(date -u +%T) $*"; }
 
 VERSION=2026.10.4
 cloudflared() {
@@ -85,6 +85,7 @@ connect)
     say "door open, waiting for the other job in the background"
   else
     fetch open "$PEER_WAIT" || { say "the other job never opened its door"; exit 1; }
+    say "the other job's door is there"
     host="$(cat "$dir/open/host")"; echo "::add-mask::$host"
     [[ "$host" =~ ^[a-z0-9-]+\.trycloudflare\.com$ ]]
     echo "peer $(cut -d' ' -f1,2 "$dir/open/key.pub")" > "$dir/known"
@@ -98,6 +99,7 @@ connect)
       [[ -n "$ip" ]] && break; sleep 3
     done
     [[ "${ip:-}" =~ ^[0-9.]+$ ]] || { say "the door's name never appeared"; exit 1; }
+    say "its name resolves"
     echo "$ip $host" | sudo tee -a /etc/hosts >/dev/null
     for i in $(seq 1 24); do ssh -F "$dir/ssh.conf" peer true 2>"$dir/ssh.err" && break; [[ $i == 24 ]] && { cat "$dir/ssh.err"; exit 1; }; sleep 5; done
     args=(); for p in $PEER_PORTS; do args+=(-L "127.0.0.1:${p%%:*}:127.0.0.1:${p##*:}"); done
