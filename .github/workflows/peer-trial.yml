@@ -47,7 +47,7 @@ jobs:
           for i in 1 2 3; do ( time "$PEER" ssh phone true ) 2>&1 | grep real; done
           for i in $(seq 1 90); do "$PEER" ssh phone test -f "$RUNNER_TEMP/ready" && break; sleep 10; done
           # The emulator trusts the key it was started with.
-          mkdir -p ~/.android; "$PEER" ssh phone 'cat ~/.android/adbkey' > ~/.android/adbkey; "$PEER" ssh phone 'cat ~/.android/adbkey.pub' > ~/.android/adbkey.pub; chmod 600 ~/.android/adbkey
+          mkdir -p ~/.android; "$PEER" ssh phone 'cat ~/.android/adbkey' > ~/.android/adbkey; chmod 600 ~/.android/adbkey
           adb="$ANDROID_HOME/platform-tools/adb"; $adb start-server; sleep 5; $adb devices
           for i in 1 2 3 4 5; do ( time $adb -s emulator-5584 shell getprop ro.boot.qemu.avd_name ) 2>&1 | grep -E 'real|haven'; done
           head -c 50000000 /dev/urandom > /tmp/blob; time $adb -s emulator-5584 push /tmp/blob /data/local/tmp/blob; time $adb -s emulator-5584 pull /data/local/tmp/blob /tmp/back
