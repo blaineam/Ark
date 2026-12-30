@@ -598,7 +598,8 @@ async function runXcodebuild(suite, ctx) {
   // A macOS suite without its own `vm` setting runs its tests in the guest too when vm.json says `"macos": true`, so no app UI opens on this Mac.
   const macVm = isMac && suite.vm === undefined && qaVm.macVmEnabled();
   // `vm: true | {…}` (macOS xcodebuild-test only): build on this Mac, run the tests in the QA guest (lib/vm.mjs).
-  const useVm = (((!!suite.vm || macVm) && isMac) || simVm) && suite.action !== 'build';
+  // SOREN_VM=0 (a throwaway CI machine): there is no guest, the machine itself is the clean one.
+  const useVm = env.SOREN_VM !== '0' && (((!!suite.vm || macVm) && isMac) || simVm) && suite.action !== 'build';
   const buildDestination = simVm ? `generic/platform=${qaVm.parseSimDestination(destination).platform} Simulator` : destination;
   const groupKey = useVm ? groupBuildKey(suite, ctx, { projPath, destination: buildDestination, dd: derivedDataPath(suite, ctx) }) : null;
   const reuse = reusableBuild(groupKey, groupKey && treeState(ctx.root));
@@ -715,9 +716,14 @@ async function runXcodebuild(suite, ctx) {
   const direct = () => capture('xcodebuild', args, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
   const inTwoSteps = async () => {
     const dd = derivedDataPath(suite, ctx);
-    const built = await capture('xcodebuild', qaVm.hostBuildArgs({ projFlag, projPath, scheme: suite.scheme, destination: genericSimulator(destination), signArgs, dd, coverage: wantCoverage, extraArgs: buildOnlyArgs(suite.extraArgs) }), { cwd: abs(ctx.root, suite.cwd), env }, ctx);
+    // CI jobs that share one compile: SOREN_BUILD_ONLY=1 stops after the build, and SOREN_PREBUILT=1 tests the products that
+    // another job of the same `buildGroup` left in this derived data folder.
+    const given = env.SOREN_PREBUILT === '1' && !!qaVm.findXctestrun(dd, suite.scheme);
+    if (env.SOREN_PREBUILT === '1') ctx.log?.(given ? 'using the build an earlier job made' : 'no earlier build here, building');
+    const built = given ? { code: 0, out: '' } : await capture('xcodebuild', qaVm.hostBuildArgs({ projFlag, projPath, scheme: suite.scheme, destination: genericSimulator(destination), signArgs, dd, coverage: wantCoverage, extraArgs: buildOnlyArgs(suite.extraArgs) }), { cwd: abs(ctx.root, suite.cwd), env }, ctx);
     const xctestrun = qaVm.findXctestrun(dd, suite.scheme);
     if (built.code !== 0 || !xctestrun) return { code: built.code || 1, out: built.out + (xctestrun ? '' : '\nno .xctestrun produced by build-for-testing\n') };
+    if (env.SOREN_BUILD_ONLY === '1') return { code: 0, out: built.out + '\n** TEST SUCCEEDED **\n' };
     const dev = bootSimulator();
     if (dev) spawnSync('xcrun', ['simctl', 'bootstatus', dev], { encoding: 'utf8', env, timeout: 600_000 });
     await settle(ctx);

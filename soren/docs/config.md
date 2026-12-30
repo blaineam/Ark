@@ -120,6 +120,10 @@ setting; one that differs, or sources that changed since the build, simply gets 
 ten minutes for any one test. There, `warmup: ['AppTests/PurchaseTests/testLoads']` first runs the named tests once and
 ignores the result, to wake a service (StoreKit testing) whose first call can hang; the suite itself still runs every test.
 
+**One build, several CI jobs.** With `SOREN_BUILD_FIRST=1`, `SOREN_BUILD_ONLY=1` compiles a suite's tests and stops; a job
+that gets that derived data folder and sets `SOREN_PREBUILT=1` tests it without compiling. `SOREN_VM=0` runs a `vm: true`
+suite on the CI machine itself.
+
 **Waiting is not testing.** The time a suite waits for the QA guest is reported as `waitMs`, apart from `ms`.
 
 **VM dialog watcher.** `vm.dismissDialogs` (default `true`), `vm.dialogOwners` and `vm.dialogButtons`
