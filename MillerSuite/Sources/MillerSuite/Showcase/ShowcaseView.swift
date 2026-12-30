@@ -274,7 +274,7 @@ public struct SuiteShowcaseView: View {
     }
 
     private func bundleCard(_ b: SuiteShowcaseContent.Bundle) -> some View {
-        Button { open(b.tier) } label: {
+        Button { seePlans(b.tier) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 b.art.make().frame(maxWidth: .infinity).frame(height: 128).clipped().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
@@ -294,7 +294,7 @@ public struct SuiteShowcaseView: View {
     }
 
     private func bundleRow(_ b: SuiteShowcaseContent.Bundle) -> some View {
-        Button { open(b.tier) } label: {
+        Button { seePlans(b.tier) } label: {
             HStack(spacing: 12) {
                 b.art.make().frame(width: 92).frame(maxHeight: .infinity).clipped().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -515,7 +515,7 @@ public struct SuiteShowcaseView: View {
 
     private func change(_ act: () -> Void) { if moves { withAnimation(.spring(duration: 0.35, bounce: 0.2)) { act() } } else { act() } }
     private func pick(_ id: String) { change { choice.pick(id, offers: store.offers) } }
-    private func open(_ tier: SuiteTier) { change { choice.show(bundle: tier, offers: store.offers) } }
+    private func seePlans(_ tier: SuiteTier) { change { choice.show(bundle: tier, offers: store.offers) } }
 }
 
 private struct Scrolled: PreferenceKey {

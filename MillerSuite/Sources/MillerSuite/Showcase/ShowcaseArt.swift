@@ -120,9 +120,10 @@ public struct SuiteConfetti: View {
             Canvas { ctx, size in
                 guard !colors.isEmpty else { return }
                 for p in pieces {
-                    let y = (p.y + t * p.speed).truncatingRemainder(dividingBy: 1.08) - 0.04
+                    let y: Double = (p.y + t * p.speed).truncatingRemainder(dividingBy: 1.08) - 0.04
                     var c = ctx
-                    c.translateBy(x: (p.x + sin(t * 0.9 + p.y * 9) * 0.012) * size.width, y: y * size.height)
+                    let drift: Double = sin(t * 0.9 + p.y * 9) * 0.012, w = Double(size.width), h = Double(size.height)
+                    c.translateBy(x: CGFloat((p.x + drift) * w), y: CGFloat(y * h))
                     c.rotate(by: .radians(p.spin * (3 + t)))
                     let s = p.size, box = CGRect(x: -s / 2, y: -s / 4, width: s, height: s / 2)
                     let path = switch p.shape {
@@ -147,14 +148,14 @@ public struct SuiteFirework: View {
             Canvas { ctx, size in
                 guard !colors.isEmpty, rays > 0 else { return }
                 // At rest it is drawn open, so it still reads as a firework with Reduce Motion.
-                let k = t == 0 ? 0.55 : ((t + delay).truncatingRemainder(dividingBy: every)) / 2.2
+                let k: Double = t == 0 ? 0.55 : (t + delay).truncatingRemainder(dividingBy: every) / 2.2
                 guard k < 1 else { return }
-                let open = 1 - pow(1 - min(1, k * 1.7), 3), alpha = min(1, (1 - k) * 2)
-                let mid = CGPoint(x: size.width / 2, y: size.height / 2), full = min(size.width, size.height) * 0.46
+                let left: Double = 1 - min(1, k * 1.7), open: Double = 1 - left * left * left, alpha: Double = min(1, (1 - k) * 2)
+                let midX = Double(size.width) / 2, midY = Double(size.height) / 2, full: Double = min(midX, midY) * 0.92, fall: Double = full * 0.1 * k * k
                 for i in 0..<rays {
-                    let a = Double(i) / Double(rays) * 2 * .pi, len = full * open * (i % 2 == 0 ? 1 : 0.86), color = colors[i % colors.count]
-                    let tip = CGPoint(x: mid.x + cos(a) * len, y: mid.y + sin(a) * len + full * 0.1 * k * k)
-                    let from = CGPoint(x: mid.x + cos(a) * len * 0.35, y: mid.y + sin(a) * len * 0.35)
+                    let a: Double = Double(i) / Double(rays) * 2 * Double.pi, len: Double = full * open * (i % 2 == 0 ? 1 : 0.86)
+                    let dx: Double = cos(a) * len, dy: Double = sin(a) * len, color = colors[i % colors.count]
+                    let tip = CGPoint(x: midX + dx, y: midY + dy + fall), from = CGPoint(x: midX + dx * 0.35, y: midY + dy * 0.35)
                     var line = Path(); line.move(to: from); line.addLine(to: tip)
                     ctx.stroke(line, with: .linearGradient(Gradient(colors: [color.opacity(0), color.opacity(alpha)]), startPoint: from, endPoint: tip),
                                style: StrokeStyle(lineWidth: max(1.2, full * 0.03), lineCap: .round))

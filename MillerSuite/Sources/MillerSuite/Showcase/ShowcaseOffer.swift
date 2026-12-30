@@ -53,17 +53,17 @@ public struct SuiteShowcaseSelection: Equatable, Sendable {
 
     /// Call when the offers load or change. `focus` is the product behind the locked feature that opened the screen.
     public mutating func settle(offers: [SuiteShowcaseOffer], featured: [String], preselected: String?, focus: String?) {
-        func open(_ id: String?) -> String? { offers.first { $0.id == id && !$0.owned }?.id }
-        if chosen, open(selected) != nil { return }
+        func buyable(_ id: String?) -> String? { offers.first { $0.id == id && !$0.owned }?.id }
+        if chosen, buyable(selected) != nil { return }
         chosen = false
         if let b = bundle, let first = Self.preferred(offers.filter { $0.bundle == b && !$0.owned }) { selected = first; return }
         bundle = nil
         // Opened on a bundle's plan, for example from a locked app-wide feature: show that bundle's plans with this one selected.
         if let plan = offers.first(where: { $0.id == focus && !$0.owned && $0.bundle != nil }) { bundle = plan.bundle; selected = plan.id; return }
         let own = offers.filter { $0.bundle == nil && !$0.owned }
-        selected = open(focus) ?? open(preselected) ?? featured.lazy.compactMap(open).first ?? Self.preferred(own)
+        selected = buyable(focus) ?? buyable(preselected) ?? featured.lazy.compactMap { buyable($0) }.first ?? Self.preferred(own)
         // An app without purchases of its own still sells the bundles.
-        if selected == nil, let any = offers.first(where: { !$0.owned }), let b = any.bundle { show(bundle: b, offers: offers); chosen = false }
+        if selected == nil, let b = offers.first(where: { !$0.owned })?.bundle { show(bundle: b, offers: offers); chosen = false }
     }
 
     /// A tap on a tile, a card or a pack.
