@@ -6,7 +6,7 @@ import XCTest
 
     private func open(_ args: [String] = [], size: String? = nil, dark: Bool = true) {
         app = XCUIApplication()
-        app.launchArguments = args + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        app.launchArguments = args + [dark ? "-dark" : "-light"] + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         XCUIDevice.shared.appearance = dark ? .dark : .light
         app.launch()
         XCTAssertTrue(app.buttons["SuiteShowcaseBuy"].waitForExistence(timeout: 40))
@@ -19,7 +19,7 @@ import XCTest
     private func assertBuyingIsInView(_ line: UInt = #line) {
         let screen = app.windows.firstMatch.frame
         for (n, e) in [("buy", app.buttons["SuiteShowcaseBuy"]), ("terms", app.staticTexts["SuiteRenewalLine"]), ("restore", app.buttons["SuiteShowcaseRestore"]),
-                       ("Terms of Use", app.links["Terms of Use"]), ("Privacy Policy", app.links["Privacy Policy"]), ("close", app.buttons["SuiteShowcaseClose"])] {
+                       ("Terms of Use", app.descendants(matching: .any)["SuiteShowcaseTerms"].firstMatch), ("Privacy Policy", app.descendants(matching: .any)["SuiteShowcasePrivacy"].firstMatch), ("close", app.buttons["SuiteShowcaseClose"])] {
             XCTAssertTrue(e.exists && screen.contains(e.frame) && e.isHittable, "\(n) is in view: \(e.exists ? "\(e.frame)" : "missing") in \(screen)", line: line)
         }
     }
@@ -52,10 +52,16 @@ import XCTest
         XCTAssertFalse(app.buttons["SuiteShowcaseFreePick"].exists); XCTAssertFalse(app.buttons["SuiteOffer.p1"].exists)
         XCTAssertTrue(app.buttons["SuiteOffer.all"].isSelected)
     }
-    func testLargeText() { open(["-subs"], size: "UICTContentSizeCategoryAccessibilityXL", dark: false); shot("large-1"); app.swipeUp(); sleep(1); shot("large-2"); app.swipeUp(); sleep(1); shot("large-3") }
+    func testLargeText() {
+        open(["-subs"], size: "UICTContentSizeCategoryAccessibilityXL", dark: false); shot("large-1")
+        let page = app.scrollViews["SuiteShowcasePage"].firstMatch
+        for i in 2...4 { page.swipeUp(velocity: .slow); sleep(1); shot("large-\(i)") }
+        for _ in 0..<14 where !app.descendants(matching: .any)["SuiteShowcasePrivacy"].firstMatch.isHittable { page.swipeUp() }
+        shot("large-end"); XCTAssertTrue(app.descendants(matching: .any)["SuiteShowcasePrivacy"].firstMatch.isHittable); XCTAssertTrue(app.buttons["SuiteShowcaseBuy"].isHittable)
+    }
     func testXXXL() { open(size: "UICTContentSizeCategoryXXXL"); shot("xxxl"); assertBuyingIsInView() }
-    func testLandscape() { XCUIDevice.shared.orientation = .landscapeLeft; open(["-subs"]); shot("landscape"); assertBuyingIsInView(); XCUIDevice.shared.orientation = .portrait }
-    func testGerman() { open(["-subs", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]); shot("german"); }
+    func testLandscape() { open(["-subs"]); XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("landscape"); assertBuyingIsInView(); XCUIDevice.shared.orientation = .portrait }
+    func testGerman() { open(["-subs", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]); shot("german"); XCTAssertTrue(app.staticTexts["SuiteRenewalLine"].label.contains("automatisch")) }
     func testAudit() throws {
         for (args, dark) in [(["-still"], true), (["-still", "-subs"], false)] {
             open(args, dark: dark)

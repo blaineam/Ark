@@ -122,6 +122,7 @@ let demoStyle = SuiteShowcaseStyle(
             let subs = args.contains("-subs")
             SuiteShowcaseView(store: store, content: demoContent(subs: subs, store: store), style: demoStyle, focus: args.contains("-focus") ? "p1" : nil, onBought: { _ in })
                 .environment(\.suiteShowcaseStill, args.contains("-still"))
+                .preferredColorScheme(args.contains("-dark") ? .dark : args.contains("-light") ? .light : nil)
                 #if os(macOS)
                 .task {
                     guard let i = args.firstIndex(of: "-shot") else { return }
