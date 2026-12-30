@@ -113,7 +113,7 @@ public struct SuiteShowcaseView: View {
             }
             .padding(.bottom, 26)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) {
             // The clock stays readable once pictures pass under it. It fills the height, so that ignoring the safe area moves it up behind the clock.
@@ -159,7 +159,7 @@ public struct SuiteShowcaseView: View {
                     HStack(alignment: .top, spacing: 12) { ForEach(packs) { packButton($0, aspect: aspect).frame(width: roomy ? width * 1.35 : width) } }
                         .scrollTargetLayout().padding(.vertical, 4)
                 }
-                .contentMargins(.horizontal, side, for: .scrollContent).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
+                .contentMargins(.horizontal, side, for: .scrollContent).scrollTargetBehavior(.viewAligned).scrollIndicators(.never)
             }
         case .grid(let t, let d, let packs, let aspect):
             VStack(alignment: .leading, spacing: 12) {
@@ -366,7 +366,7 @@ public struct SuiteShowcaseView: View {
                 }
                 .padding(.horizontal, 24).padding(.vertical, 6)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             VStack(spacing: 11) { buyButton; freePickButton; termsLine; links }.padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 16)
         }
     }
