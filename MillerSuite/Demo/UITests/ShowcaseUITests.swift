@@ -1,0 +1,63 @@
+import XCTest
+
+@MainActor final class ShowcaseUITests: XCTestCase {
+    private var app: XCUIApplication!
+    override func setUp() async throws { continueAfterFailure = true }
+
+    private func open(_ args: [String] = [], size: String? = nil, dark: Bool = true) {
+        app = XCUIApplication()
+        app.launchArguments = args + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        XCUIDevice.shared.appearance = dark ? .dark : .light
+        app.launch()
+        XCTAssertTrue(app.buttons["SuiteShowcaseBuy"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["SuiteRenewalLine"].waitForExistence(timeout: 20))
+        sleep(1)
+    }
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = "\(UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : ProcessInfo.processInfo.environment["DEMO_DEVICE"] ?? "phone")-\(name)"; a.lifetime = .keepAlways; add(a)
+    }
+    private func assertBuyingIsInView(_ line: UInt = #line) {
+        let screen = app.windows.firstMatch.frame
+        for (n, e) in [("buy", app.buttons["SuiteShowcaseBuy"]), ("terms", app.staticTexts["SuiteRenewalLine"]), ("restore", app.buttons["SuiteShowcaseRestore"]),
+                       ("Terms of Use", app.links["Terms of Use"]), ("Privacy Policy", app.links["Privacy Policy"]), ("close", app.buttons["SuiteShowcaseClose"])] {
+            XCTAssertTrue(e.exists && screen.contains(e.frame) && e.isHittable, "\(n) is in view: \(e.exists ? "\(e.frame)" : "missing") in \(screen)", line: line)
+        }
+    }
+
+    func testPacks() {
+        open(); shot("packs-1-first"); assertBuyingIsInView()
+        XCTAssertTrue(app.buttons["SuiteOffer.all"].isSelected)
+        let page = app.scrollViews["SuiteShowcasePage"].firstMatch
+        for i in 2...4 { page.swipeUp(velocity: .slow); sleep(1); shot("packs-\(i)"); assertBuyingIsInView() }
+        let pack = app.buttons.matching(identifier: "SuitePack.p1").allElementsBoundByIndex.last { $0.isHittable }
+        pack?.tap(); sleep(1); shot("packs-5-picked")
+        if pack != nil { XCTAssertTrue(app.buttons["SuiteShowcaseBuy"].label.contains("Harbor")) }
+        app.swipeUp(); app.swipeUp(); sleep(1); shot("packs-6-end")
+        let bundle = app.buttons["SuiteBundle.suite"].firstMatch
+        XCTAssertTrue(bundle.exists)
+        if bundle.isHittable {
+            bundle.tap(); sleep(1); shot("packs-7-bundle"); assertBuyingIsInView()
+            XCTAssertTrue(app.staticTexts["SuiteRenewalLine"].label.contains("$80.00"))
+            app.buttons["SuiteShowcaseBack"].tap(); sleep(1)
+            XCTAssertTrue(app.buttons["SuiteOffer.all"].isSelected)
+        }
+        app.buttons["SuiteShowcaseBuy"].tap(); sleep(2); shot("packs-8-bought")
+        XCTAssertFalse(app.buttons["SuiteOffer.all"].exists, "what was bought is no longer for sale")
+    }
+    func testSubscriptionsLight() { open(["-subs"], dark: false); shot("subs-light"); assertBuyingIsInView(); XCTAssertTrue(app.buttons["SuiteOffer.y"].isSelected) }
+    func testFocus() { open(["-focus"]); shot("focus"); XCTAssertTrue(app.buttons["SuiteOffer.p1"].isSelected) }
+    func testLargeText() { open(["-subs"], size: "UICTContentSizeCategoryAccessibilityXL", dark: false); shot("large-1"); app.swipeUp(); sleep(1); shot("large-2"); app.swipeUp(); sleep(1); shot("large-3") }
+    func testXXXL() { open(size: "UICTContentSizeCategoryXXXL"); shot("xxxl"); assertBuyingIsInView() }
+    func testLandscape() { XCUIDevice.shared.orientation = .landscapeLeft; open(["-subs"]); shot("landscape"); assertBuyingIsInView(); XCUIDevice.shared.orientation = .portrait }
+    func testGerman() { open(["-subs", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]); shot("german"); }
+    func testAudit() throws {
+        for (args, dark) in [(["-still"], true), (["-still", "-subs"], false)] {
+            open(args, dark: dark)
+            try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .trait, .textClipped]) { issue in
+                XCTContext.runActivity(named: "AUDIT \(issue.auditType) \(issue.compactDescription) \(issue.element?.label ?? "-") \(issue.element?.frame ?? .zero)") { _ in }
+                print("AUDIT|\(dark ? "dark" : "light")|\(issue.compactDescription)|\(issue.element?.label ?? "-")|\(issue.element?.frame ?? .zero)")
+                return true
+            }
+        }
+    }
+}

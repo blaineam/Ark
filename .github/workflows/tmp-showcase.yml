@@ -1,0 +1,51 @@
+name: Showcase paywall check (temporary)
+on:
+  push:
+    branches: [tmp/showcase-ci]
+permissions:
+  contents: read
+concurrency: { group: showcase-ci, cancel-in-progress: true }
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults: { run: { shell: bash, working-directory: MillerSuite } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: best="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"; sudo xcode-select -s "$best/Contents/Developer"; xcodebuild -version
+      - run: |
+          set -o pipefail
+          swift test 2>&1 | grep -E "error:|warning: |✘|Test run|issue" | sort -u | head -80
+      - if: always()
+        run: |
+          rc=0
+          for p in "iOS Simulator" "macOS" "tvOS Simulator" "visionOS Simulator" "watchOS Simulator"; do echo "== $p"
+            xcodebuild build -scheme MillerSuite -destination "generic/platform=$p" CODE_SIGNING_ALLOWED=NO > /tmp/o.txt 2>&1 || rc=1
+            grep -E "error:|warning: |BUILD|Unable to find" /tmp/o.txt | sort -u | head -20; done; exit $rc
+  screens:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { device: [phone, small, ipad, mac] } }
+    defaults: { run: { shell: bash, working-directory: MillerSuite/Demo } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: best="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"; sudo xcode-select -s "$best/Contents/Developer"; brew install -q xcodegen >/dev/null 2>&1; xcodegen -q; xcrun simctl list devicetypes | grep -E "iPhone (17|SE)|iPad Pro 1[13]" ; xcrun simctl list runtimes
+      - if: matrix.device == 'mac'
+        run: |
+          set -o pipefail
+          xcodebuild build -scheme ShowcaseDemoMac -derivedDataPath /tmp/dd CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES 2>&1 | grep -E "error:|warning: |BUILD" | sort -u | head -40
+          mkdir -p /tmp/shots; for a in packs subs; do /tmp/dd/Build/Products/Debug/ShowcaseDemoMac.app/Contents/MacOS/ShowcaseDemoMac -still $([ $a = subs ] && echo -subs) -shot /tmp/shots/mac-$a.png & sleep 9; screencapture -x /tmp/shots/mac-$a-screen.png || true; wait; done; ls -la /tmp/shots
+      - if: matrix.device != 'mac'
+        run: |
+          rt="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys;print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]][-1])')"
+          case "${{ matrix.device }}" in phone) t="iPhone 17";; small) t="iPhone SE (3rd generation)";; ipad) t="iPad Pro 11-inch (M4)";; esac
+          id="$(xcrun simctl create demo "$t" "$rt" || xcrun simctl create demo "$(xcrun simctl list devicetypes | grep -E "${{ matrix.device == 'ipad' && 'iPad' || 'iPhone 1' }}" | tail -1 | sed 's/ (com.*//')" "$rt")"
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" >/dev/null
+          TEST_RUNNER_DEMO_DEVICE=${{ matrix.device }} xcodebuild test -scheme ShowcaseDemo -destination "id=$id" -resultBundlePath /tmp/r.xcresult > /tmp/o.txt 2>&1; rc=$?
+          grep -E "error:|warning: |AUDIT\||Test Case.*(passed|failed)|TEST |BUILD" /tmp/o.txt | sort -u | head -90
+          mkdir -p /tmp/shots; xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path /tmp/shots || true; exit $rc
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.device }}", path: /tmp/shots, retention-days: 3 }
