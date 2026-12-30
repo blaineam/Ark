@@ -160,6 +160,14 @@ struct ShowcaseCopyTests {
     }
 
     /// Invented prices. The line is worked out from the App Store's, and left out whenever it could not be true.
+    @Test func savingsAreRoundedDownNeverUp() {
+        #expect(SuiteShowcaseCopy.percentLess(15, than: 24) == 37, "37.5")
+        #expect(SuiteShowcaseCopy.percentLess(1, than: 3) == 66)
+        #expect(SuiteShowcaseCopy.percentLess(50, than: 100) == 50, "an exact half stays a half")
+        #expect(SuiteShowcaseCopy.percentLess(Decimal(string: "99.5")!, than: 100) == nil)
+        #expect(SuiteShowcaseCopy.percentLess(24, than: 24) == nil && SuiteShowcaseCopy.percentLess(30, than: 24) == nil && SuiteShowcaseCopy.percentLess(0, than: 24) == nil)
+    }
+
     @Test func ultimateSaysWhatItSavesOnlyWhenBothSmallerPlansAreSoldHere() {
         let year = SuiteShowcaseOffer.Term.yearly(trialDays: nil)
         let games = offer("g", 100, year, bundle: .playerWon), utilities = offer("u", 80, year, bundle: .suite), all = offer("a", 150, year, bundle: .ultimate)
