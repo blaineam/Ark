@@ -1,0 +1,66 @@
+name: pipeline-stage
+description: One job of the app pipeline, on GitHub or a throwaway machine. Used by .github/workflows/app-pipeline.yml only.
+# Needs the app at <workspace>/<app> and this repository at <workspace>/_shared, the layout the apps expect on a Mac.
+inputs:
+  app: { required: true, description: Folder of the app }
+  suites: { required: true, description: 'Soren suites, space-separated' }
+  name: { required: true, description: 'Name of the results, like unit-iphone' }
+  build: { default: '', description: 'Take over what the build stage made under this name' }
+  make-build: { default: '', description: 'Compile only, and hand the result over under this name' }
+  siblings: { default: '[]', description: 'JSON: [{ repo, ref, path }], public repositories checked out beside the app' }
+  simulators: { default: '[]', description: 'JSON: [{ name, type, os }], simulators the suites name themselves' }
+  xcodegen: { default: 'false', description: Install XcodeGen }
+runs:
+  using: composite
+  steps:
+    - name: Machine
+      shell: bash
+      env: { APP: "${{ inputs.app }}", SIBLINGS: "${{ inputs.siblings }}", SIMULATORS: "${{ inputs.simulators }}", XCODEGEN: "${{ inputs.xcodegen }}" }
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/soren"
+        {
+          echo "SOREN_JSON=$RUNNER_TEMP/soren/soren-results.json"; echo "SOREN_JUNIT=$RUNNER_TEMP/soren/soren-junit.xml"
+          # This machine is thrown away afterwards: no test machine inside it, no signing identity, and three slow cores.
+          echo "SOREN_NO_REMOTE=1"; echo "SOREN_NO_HANK=1"; echo "SOREN_VM=0"; echo "SOREN_ADHOC_SIGN=1"; echo "SOREN_BUILD_FIRST=1"
+          echo "SIGN_ADHOC=1"; echo "GATE_IN_GUEST=github"
+        } >> "$GITHUB_ENV"
+        jq -r '.[] | [.repo, .ref, .path] | @tsv' <<<"$SIBLINGS" | while IFS=$'\t' read -r repo ref path; do
+          git init -q "$path"; git -C "$path" fetch -q --depth 1 "https://github.com/$repo" "$ref"; git -C "$path" checkout -q FETCH_HEAD
+        done
+        if [ "$(uname)" != Darwin ]; then echo "$PWD/_shared/ci/pipeline/bin" >> "$GITHUB_PATH"; exit 0; fi
+        sudo mdutil -a -i off >/dev/null || true
+        sw_vers -productVersion; xcodebuild -version; df -h / | tail -1
+        # Suites may name /Applications/Xcode.app; the image calls the same Xcode by its version.
+        [ -d /Applications/Xcode.app ] || sudo ln -s "$(dirname "$(dirname "$(xcode-select -p)")")" /Applications/Xcode.app
+        [ "$XCODEGEN" != true ] || bash _shared/ci/pipeline/install-xcodegen.sh
+        jq -r '.[] | [.os, .type, .name] | @tsv' <<<"$SIMULATORS" | while IFS=$'\t' read -r os type name; do
+          bash _shared/ci/pipeline/simulator.sh "$os" "$type" "$name"
+        done
+    - if: inputs.build != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      continue-on-error: true   # kept for a day: a later re-run compiles again
+      with: { name: "build-${{ inputs.build }}", path: "${{ runner.temp }}/build" }
+    - name: ${{ inputs.make-build != '' && 'Build' || 'Test' }}
+      shell: bash
+      env: { APP: "${{ inputs.app }}", SUITES: "${{ inputs.suites }}", MAKE: "${{ inputs.make-build }}" }
+      run: |
+        set -euo pipefail
+        umask 077   # soren only builds in folders that nobody else can write to
+        if [ -f "$RUNNER_TEMP/build/build.tgz" ]; then tar -C /tmp -xzf "$RUNNER_TEMP/build/build.tgz"; export SOREN_PREBUILT=1; fi
+        [ -z "$MAKE" ] || export SOREN_BUILD_ONLY=1
+        read -ra suites <<<"$SUITES"
+        cd "$APP"
+        node ../_shared/soren/soren.mjs ci "$APP" "${suites[@]}"
+        # A suite that found nothing to run on is not a pass.
+        if jq -e '[.suites[] | select(.skipped == true)] | length > 0' "$SOREN_JSON" >/dev/null; then echo "::error::a suite was skipped"; exit 1; fi
+        if [ -n "$MAKE" ]; then
+          rm -f "$SOREN_JSON" "$SOREN_JUNIT"   # compiled, not tested: no result for the QA page
+          cd /tmp; tar -czf "$RUNNER_TEMP/build.tgz" soren-dd-*/Build/Products; ls -lh "$RUNNER_TEMP/build.tgz"
+        fi
+    - if: inputs.make-build != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with: { name: "build-${{ inputs.make-build }}", path: "${{ runner.temp }}/build.tgz", compression-level: 0, retention-days: 1, overwrite: true, if-no-files-found: error }
+    - if: always() && inputs.make-build == ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with: { name: "soren-results-${{ inputs.name }}", path: "${{ runner.temp }}/soren/", if-no-files-found: ignore, overwrite: true, retention-days: 14 }

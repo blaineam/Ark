@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+# The one plutil call the apps' lint scripts make, for Linux: plutil -convert json -o - <file>
+import json, plistlib, sys
+a = sys.argv[1:]
+if a[:4] != ["-convert", "json", "-o", "-"] or len(a) != 5: sys.exit("plutil (Linux stand-in): only -convert json -o - <file>")
+with open(a[4], "rb") as f: json.dump(plistlib.load(f), sys.stdout, default=str)

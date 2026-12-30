@@ -1,0 +1,198 @@
+# The pipeline of one app: lint, build, unit, qa, e2e, cross-device, always these names and this order.
+# What each stage runs is the app's .github/pipeline.json. How to use it: ci/pipeline/README.md.
+#
+# It takes no secrets on purpose: a pull request's code runs here. Never call it from pull_request_target.
+name: app-pipeline
+on:
+  workflow_call:
+    inputs:
+      ark-ref: { type: string, required: true, description: 'Commit of this repository, the same as after the @' }
+      scope: { type: string, default: changed, description: 'changed (tests the changed files touch), full (everything, a release needs it) or skip-tests' }
+      ref: { type: string, default: '', description: 'Test this branch, tag or commit instead of the one the run belongs to' }
+      runner: { type: string, default: xcode-27 }
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      app: ${{ steps.plan.outputs.app }}
+      xcodegen: ${{ steps.plan.outputs.xcodegen }}
+      siblings: ${{ steps.plan.outputs.siblings }}
+      simulators: ${{ steps.plan.outputs.simulators }}
+      lint: ${{ steps.plan.outputs.lint }}
+      build: ${{ steps.plan.outputs.build }}
+      unit: ${{ steps.plan.outputs.unit }}
+      qa: ${{ steps.plan.outputs.qa }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+      cross_device: ${{ steps.plan.outputs.cross_device }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: app, ref: "${{ inputs.ref || github.sha }}", fetch-depth: 0, filter: "blob:none", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: _shared, persist-credentials: false }
+      # Every stage tests this one commit, also when the branch moves on meanwhile.
+      - id: sha
+        run: echo "sha=$(git -C app rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
+      - id: plan
+        working-directory: app
+        env:
+          SCOPE: ${{ inputs.scope }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+          REF_NAME: ${{ inputs.ref || github.ref_name }}
+        run: |
+          # A new branch, or a run by hand: what differs from the main branch. On the main branch itself: everything.
+          if [ -z "${BEFORE//0/}" ]; then BEFORE=""; [ "$REF_NAME" = "$DEFAULT" ] || BEFORE="origin/$DEFAULT"; fi
+          BASE="$BEFORE" PLAN_FILE="$RUNNER_TEMP/plan.json" node ../_shared/ci/pipeline/pipeline.mjs plan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: soren-results-plan, path: "${{ runner.temp }}/plan.json", overwrite: true, retention-days: 14 }
+
+  lint:
+    name: lint / ${{ matrix.job.name }}
+    needs: [plan]
+    if: ${{ needs.plan.outputs.lint != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.lint) }}" }
+    runs-on: ${{ matrix.job.on == 'linux' && 'ubuntu-latest' || inputs.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: "${{ needs.plan.outputs.app }}", ref: "${{ needs.plan.outputs.sha }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: _shared, persist-credentials: false }
+      - uses: ./_shared/ci/pipeline/stage
+        with:
+          app: ${{ needs.plan.outputs.app }}
+          suites: ${{ matrix.job.suites }}
+          name: lint-${{ matrix.job.name }}
+          build: ${{ matrix.job.build }}
+          siblings: ${{ needs.plan.outputs.siblings }}
+          simulators: ${{ needs.plan.outputs.simulators }}
+          xcodegen: ${{ needs.plan.outputs.xcodegen }}
+
+  build:
+    name: build / ${{ matrix.job.name }}
+    needs: [plan, lint]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.build != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.build) }}" }
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: "${{ needs.plan.outputs.app }}", ref: "${{ needs.plan.outputs.sha }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: _shared, persist-credentials: false }
+      - uses: ./_shared/ci/pipeline/stage
+        with:
+          app: ${{ needs.plan.outputs.app }}
+          suites: ${{ matrix.job.suite }}
+          name: build-${{ matrix.job.name }}
+          make-build: ${{ matrix.job.name }}
+          siblings: ${{ needs.plan.outputs.siblings }}
+          simulators: ${{ needs.plan.outputs.simulators }}
+          xcodegen: ${{ needs.plan.outputs.xcodegen }}
+
+  unit:
+    name: unit / ${{ matrix.job.name }}
+    needs: [plan, build]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.unit != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.unit) }}" }
+    runs-on: ${{ matrix.job.on == 'linux' && 'ubuntu-latest' || inputs.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: "${{ needs.plan.outputs.app }}", ref: "${{ needs.plan.outputs.sha }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: _shared, persist-credentials: false }
+      - uses: ./_shared/ci/pipeline/stage
+        with:
+          app: ${{ needs.plan.outputs.app }}
+          suites: ${{ matrix.job.suites }}
+          name: unit-${{ matrix.job.name }}
+          build: ${{ matrix.job.build }}
+          siblings: ${{ needs.plan.outputs.siblings }}
+          simulators: ${{ needs.plan.outputs.simulators }}
+          xcodegen: ${{ needs.plan.outputs.xcodegen }}
+
+  qa:
+    name: qa / ${{ matrix.job.name }}
+    needs: [plan, unit]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.qa != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.qa) }}" }
+    runs-on: ${{ matrix.job.on == 'linux' && 'ubuntu-latest' || inputs.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: "${{ needs.plan.outputs.app }}", ref: "${{ needs.plan.outputs.sha }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: _shared, persist-credentials: false }
+      - uses: ./_shared/ci/pipeline/stage
+        with:
+          app: ${{ needs.plan.outputs.app }}
+          suites: ${{ matrix.job.suites }}
+          name: qa-${{ matrix.job.name }}
+          build: ${{ matrix.job.build }}
+          siblings: ${{ needs.plan.outputs.siblings }}
+          simulators: ${{ needs.plan.outputs.simulators }}
+          xcodegen: ${{ needs.plan.outputs.xcodegen }}
+
+  e2e:
+    name: e2e / ${{ matrix.job.name }}
+    needs: [plan, qa]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.e2e != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.e2e) }}" }
+    runs-on: ${{ matrix.job.on == 'linux' && 'ubuntu-latest' || inputs.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: "${{ needs.plan.outputs.app }}", ref: "${{ needs.plan.outputs.sha }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: _shared, persist-credentials: false }
+      - uses: ./_shared/ci/pipeline/stage
+        with:
+          app: ${{ needs.plan.outputs.app }}
+          suites: ${{ matrix.job.suites }}
+          name: e2e-${{ matrix.job.name }}
+          build: ${{ matrix.job.build }}
+          siblings: ${{ needs.plan.outputs.siblings }}
+          simulators: ${{ needs.plan.outputs.simulators }}
+          xcodegen: ${{ needs.plan.outputs.xcodegen }}
+
+  cross-device:
+    name: cross-device / ${{ matrix.job.name }}
+    needs: [plan, e2e]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.cross_device != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.cross_device) }}" }
+    runs-on: ${{ matrix.job.on == 'linux' && 'ubuntu-latest' || inputs.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: "${{ needs.plan.outputs.app }}", ref: "${{ needs.plan.outputs.sha }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: _shared, persist-credentials: false }
+      - uses: ./_shared/ci/pipeline/stage
+        with:
+          app: ${{ needs.plan.outputs.app }}
+          suites: ${{ matrix.job.suites }}
+          name: cross-device-${{ matrix.job.name }}
+          build: ${{ matrix.job.build }}
+          siblings: ${{ needs.plan.outputs.siblings }}
+          simulators: ${{ needs.plan.outputs.simulators }}
+          xcodegen: ${{ needs.plan.outputs.xcodegen }}
