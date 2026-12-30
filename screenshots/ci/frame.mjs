@@ -9,10 +9,10 @@
 //   *-web-*    transparent device pictures for the website, from the base captures
 // --embedded frames the captures saved inside the designs where an app has no raw ones (base language only).
 //
-// Out:  apple/<locale>/<display type>/NN-scene.png   web/<device>/NN-scene.png   pictures.json (every file, with its slot)
+// Out, the folder a release reads (01 is shown first, no transparency, the store's exact size):
+//   apple/<locale>/<rawKey>/01.png   site/<device>/01.png   pictures.json (version, source, every file with its slot)
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,7 +77,7 @@ for (const f of existsSync(designs) ? readdirSync(designs) : []) {
 	const dev = m && conf.devices.find((d) => d.key === m[1] || d.key.startsWith(`${m[1]}-`));
 	if (!dev) continue;
 	const raw = join(conf.shots, dev.key);
-	if (pngs(raw).length) tasks.push({ monkr: join(designs, f), shots: raw, out: join(outDir, 'web', m[1]) });
+	if (pngs(raw).length) tasks.push({ monkr: join(designs, f), shots: raw, out: join(work, 'site', m[1]) , site: m[1] });
 }
 
 if (!tasks.length) { console.error(`nothing to frame:\n  ${problems.join('\n  ')}`); process.exit(1); }
@@ -92,16 +92,17 @@ const queue = [...tasks];
 await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => { while (queue.length) await run(queue.shift()); }));
 
 const files = [];
-async function place(dir, locale, label, want = pngs(dir)) {
-	for (const f of want) {
-		const src = join(dir, f), r = await detectDisplayType(label, [src]), type = r.type, { width, height } = r.files[0];
-		const to = join('apple', locale, type, f);
+const nn = (i) => `${String(i + 1).padStart(2, '0')}.png`;
+async function place(dir, locale, key, label) {
+	for (const [i, f] of pngs(dir).entries()) {
+		const src = join(dir, f), r = await detectDisplayType(label, [src]), { width, height } = r.files[0];
+		const to = join('apple', locale, key, nn(i));
 		mkdirSync(dirname(join(outDir, to)), { recursive: true });
 		cpSync(src, join(outDir, to));
-		files.push({ file: to, store: 'apple', platform: platformFor(type), locale, slot: type, width, height, sha256: createHash('sha256').update(readFileSync(src)).digest('hex') });
+		files.push({ file: to, scene: basename(f, '.png'), locale, device: key, slot: r.type, platform: platformFor(r.type), width, height });
 	}
 }
-for (const t of tasks) if (t.set) await place(t.out, t.set.locale, t.set.type);
+for (const t of tasks) if (t.set) await place(t.out, t.set.locale, t.set.key, t.set.type);
 for (const d of duo) {
 	const m = join(d.dir, 'merged'); mkdirSync(m, { recursive: true });
 	const plan = Object.fromEntries(conf.plan.map((e) => e.split(':')));
@@ -109,8 +110,15 @@ for (const d of duo) {
 		const side = plan[f.slice(0, 2)] ?? 'inner', src = join(d.dir, side, f);
 		if (existsSync(src)) cpSync(src, join(m, f)); else problems.push(`iphone-duo ${d.locale}: ${f} is planned for ${side} but has no capture`);
 	}
-	await place(m, d.locale, 'APP_IPHONE_DUO');
+	await place(m, d.locale, 'iphone-duo', 'APP_IPHONE_DUO');
 }
-writeFileSync(join(outDir, 'pictures.json'), JSON.stringify({ app: basename(appDir), base: conf.base, problems: [...new Set(problems)], files }, null, 1));
+for (const t of tasks) if (t.site) for (const [i, f] of pngs(t.out).entries()) {
+	mkdirSync(join(outDir, 'site', t.site), { recursive: true });
+	cpSync(join(t.out, f), join(outDir, 'site', t.site, nn(i)));
+}
+rmSync(work, { recursive: true, force: true });
+writeFileSync(join(outDir, 'pictures.json'), JSON.stringify({ version: process.env.VERSION ?? '', source: process.env.SOURCE ?? '', approved: '', app: basename(appDir), base: conf.base, problems: [...new Set(problems)], files }, null, 1));
+// Stores refuse transparency; the frames are opaque, so only the unused channel goes.
+execFileSync(py, ['-I', join(HERE, 'pictures.py'), 'opaque', join(outDir, 'apple')], { stdio: 'inherit' });
 console.log(`${files.length} store pictures in ${new Set(files.map((f) => f.locale)).size} languages → ${outDir}`);
 for (const p of new Set(problems)) console.log(`::warning::${p}`);

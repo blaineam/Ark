@@ -137,6 +137,8 @@ jobs:
           MONKR_DIR: ${{ github.workspace }}/monkr
           APP: apps/${{ inputs.app }}/${{ inputs.dir }}
           EMBEDDED: ${{ inputs.embedded }}
+          VERSION: ${{ inputs.version }}
+          SOURCE: ${{ github.sha }}
         run: |
           set -euo pipefail
           shots="$(cd "$APP" && bash -c 'source ./.local-screenshots.conf >/dev/null; echo "${SCREENSHOTS_DIR:-screenshots}"')"

@@ -3,6 +3,7 @@
 
   rotate <in dir> <out dir>                 turn every PNG three quarters clockwise (iPhone Duo's inner panel)
   live <bundle id> <out dir> [locale ...]   the pictures on sale now, from Apple's public lookup (iPhone, iPad, Apple TV)
+  opaque <dir>                              drop the alpha channel of every PNG below (fails if a pixel really is transparent)
   check <raw dir>                           refuse captures that are blank, or the same picture twice in one set
   sheet <pictures dir> <out dir> [--live dir] [--before dir] [--version v] [--keep-before dir]
       compare a finished set with what is on sale (or with the last released set) and draw it: one strip per language
@@ -26,6 +27,20 @@ def rotate(src, dst):
     os.makedirs(dst, exist_ok=True)
     for f in pngs(src):
         Image.open(os.path.join(src, f)).transpose(Image.Transpose.ROTATE_90).save(os.path.join(dst, f))  # counter-clockwise 90 = clockwise 270
+
+
+def opaque(root):
+    def one(p):
+        im = Image.open(p)
+        if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
+            im = im.convert("RGBA")
+            if im.getextrema()[3][0] < 255:
+                return p
+            im.convert("RGB").save(p, compress_level=9)
+    with ThreadPoolExecutor(4) as ex:
+        bad = [p for p in ex.map(one, [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs if f.endswith(".png")]) if p]
+    if bad:
+        sys.exit("transparent pixels in " + ", ".join(bad))
 
 
 def get(url):
@@ -129,12 +144,12 @@ def sheet(pics, out, opt):
             f.update(state=state, differs=None if pct is None else round(pct, 2))
             cells.append((small(new, w), small(was, w) if was and state == "changed" else None, state, pct))
             if keep:
-                p = os.path.join(keep, loc, slot, os.path.splitext(os.path.basename(new))[0] + ".jpg")
+                p = os.path.join(keep, loc, slot, f"{i + 1:02d}.jpg")
                 os.makedirs(os.path.dirname(p), exist_ok=True)
                 small(new, 400).save(p, quality=80)
         for j in range(len(files), len(old)):
             changes.append({"slot": slot, "locale": loc, "picture": old[j], "state": "gone"})
-        changes += [{"slot": slot, "locale": loc, "picture": os.path.basename(f["file"]), "state": f["state"], "differs": f["differs"]} for f in files]
+        changes += [{"slot": slot, "locale": loc, "picture": f.get("scene") or os.path.basename(f["file"]), "state": f["state"], "differs": f["differs"]} for f in files]
         top = max((c[1].height for c in cells if c[1]), default=0)
         h = max(c[0].height for c in cells)
         g, lab = 14, 26
@@ -171,6 +186,7 @@ def sheet(pics, out, opt):
 def main(a):
     if a[:1] == ["rotate"]: return rotate(a[1], a[2])
     if a[:1] == ["live"]: return live(a[1], a[2], a[3:])
+    if a[:1] == ["opaque"]: return opaque(a[1])
     if a[:1] == ["check"]: return check(a[1])
     if a[:1] == ["sheet"]: return sheet(a[1], a[2], dict(zip(a[3::2], a[4::2])))
     sys.exit(__doc__)
