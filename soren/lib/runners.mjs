@@ -88,12 +88,13 @@ export function runOnlyArgs(extraArgs = []) {
 export const genericSimulator = (destination) => { const m = /^platform=(\w+ Simulator)\b/.exec(destination || ''); return m ? `generic/platform=${m[1]}` : null; };
 
 // A simulator's first start keeps a small machine busy for minutes (indexing, asset downloads): on a 3-core GitHub runner
-// the load passes 300, a build beside it takes three times as long, and UI tests time out. Wait until it is quiet.
-async function settle(ctx, { maxMs = 6 * 60_000, perCore = 4 } = {}) {
+// the load passes 300, a build beside it takes three times as long, and tests time out. Wait until it is quiet: runs that
+// waited 12 minutes passed, the same tests after 6 minutes (load 336 to 618) did not.
+async function settle(ctx, { maxMs = 20 * 60_000, perCore = 4 } = {}) {
   const t0 = Date.now(), limit = cpus().length * perCore;
   while (loadavg()[0] > limit && Date.now() - t0 < maxMs) await sleep(10_000);
   if (loadavg()[0] > limit) {
-    const top = spawnSync('ps', ['-Aro', '%cpu,etime,comm'], { encoding: 'utf8' }).stdout?.split('\n').slice(0, 25).map((l) => l.slice(0, 200)).join('\n');
+    const top = spawnSync('ps', ['-Aro', '%cpu,etime,comm'], { encoding: 'utf8' }).stdout?.split('\n').slice(0, 25).map((l) => l.replace(/\/\S*\/(?=\S*\/\S*$)/, '…/').slice(0, 160)).join('\n');
     ctx.log?.(`still busy; what is running:\n${top}`);
   }
   ctx.log?.(`load ${loadavg()[0].toFixed(1)} after waiting ${Math.round((Date.now() - t0) / 1000)}s for the simulator to settle`);
