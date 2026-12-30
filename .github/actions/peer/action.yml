@@ -1,0 +1,36 @@
+name: peer
+description: >-
+  Join two jobs of one workflow run, so a test can use devices on two machines (a Mac with a simulator, a Linux machine with an
+  Android emulator). GitHub's runners cannot reach each other, so one job opens a private SSH door and the other joins it; ports are
+  then forwarded over loopback on both sides. See soren/docs/devices.md.
+inputs:
+  role: { required: true, description: 'open (serves the ports) or join (uses them)' }
+  name: { required: true, description: 'Name of the pair, unique in the run' }
+  token: { required: true, description: 'github.token with actions: read' }
+  ports: { default: '', description: 'join: ports of the open side to have on this machine, space-separated (local:remote or one number)' }
+  back: { default: '', description: 'join: ports of this machine to have on the open side, space-separated' }
+  wait: { default: '45', description: 'join: minutes to wait for the open side' }
+runs:
+  using: composite
+  steps:
+    # Both keys are made here, for this run only. What the two jobs exchange (as artifacts, which anyone may read in a public
+    # repository) is public keys and an address: reading them opens nothing, and only this run can write them.
+    - shell: bash
+      run: '"$GITHUB_ACTION_PATH/peer.sh" prepare'
+      env: { PEER_ROLE: '${{ inputs.role }}', PEER_NAME: '${{ inputs.name }}' }
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: peer-${{ inputs.name }}-${{ inputs.role }}
+        path: ${{ runner.temp }}/peer-${{ inputs.name }}/public/
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 1
+    - shell: bash
+      run: '"$GITHUB_ACTION_PATH/peer.sh" connect; echo "PEER=$GITHUB_ACTION_PATH/peer.sh" >> "$GITHUB_ENV"'
+      env:
+        PEER_ROLE: ${{ inputs.role }}
+        PEER_NAME: ${{ inputs.name }}
+        PEER_PORTS: ${{ inputs.ports }}
+        PEER_BACK: ${{ inputs.back }}
+        PEER_WAIT: ${{ inputs.wait }}
+        GH_TOKEN: ${{ inputs.token }}
