@@ -1,16 +1,16 @@
 name: Showcase paywall check (temporary)
 on:
   push:
-    branches: [tmp/showcase-run]
+    branches: [tmp/showcase-mac]
 permissions:
   contents: read
   checks: write
-concurrency: { group: showcase-run, cancel-in-progress: true }
+concurrency: { group: showcase-mac, cancel-in-progress: true }
 jobs:
   check:
     runs-on: ${{ matrix.image }}
     timeout-minutes: 120
-    strategy: { fail-fast: false, matrix: { include: [{ image: macos-15, devices: "phone small" }, { image: macos-26, devices: "mac ipad" }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ image: macos-26, devices: "ipad mac" }] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
