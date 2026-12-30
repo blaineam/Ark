@@ -25,7 +25,7 @@ on:
       max-parallel: { type: number, default: 1, description: 'An account gets five Mac jobs at once, across all its repositories' }
       reuse: { type: boolean, default: true, description: 'Use the set already made for this version instead of making it again' }
       embedded: { type: boolean, default: false, description: 'No Mac: frame the captures saved in the designs' }
-      art: { type: boolean, default: true, description: 'Also draw the product page header and search picture (with the iPhone leg)' }
+      art: { type: boolean, default: false, description: 'Also draw the product page header and search picture (with the iPhone leg). Off until the approved design is in creative-assets' }
       show: { type: boolean, default: true, description: 'Put the page on the store-pictures branch' }
     outputs:
       artifact: { description: 'Name of the artifact with the finished set', value: "${{ jobs.plan.outputs.name }}" }

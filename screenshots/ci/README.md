@@ -35,7 +35,8 @@ jobs:
 - **`build-artifact`** names an artifact of the same run with the test build (`Build/Products` as `.tgz`). Then nothing is compiled
   again: `bin/xcodebuild` answers the capture script's build request with that build.
 - **`nested: true`** for a script that finds `_shared` three folders up instead of two.
-- **`art: false`** leaves out the product page header and search picture.
+- **`art: true`** also draws the product page header and search picture. Off by default: the store keeps the approved ones it has until
+  their design is in `creative-assets` here.
 
 ## What comes out
 
