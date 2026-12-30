@@ -210,6 +210,7 @@ saved log files, `soren-results.json` snapshots and the Xcode result bundles in 
 | [docs/config.md](docs/config.md) | the full `soren.config.mjs` schema, every suite type + field, examples |
 | [docs/plugging-in.md](docs/plugging-in.md) | how to wire up a brand-new project step by step |
 | [docs/ci.md](docs/ci.md) | running Soren in CI, the JUnit/JSON contract, the `_shared`-in-CI checkout pattern |
+| [docs/devices.md](docs/devices.md) | tests that need several devices, shares of a suite, and joining two GitHub jobs |
 
 ---
 
