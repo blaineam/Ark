@@ -11,7 +11,7 @@ It uploads nothing to a store and holds no secrets. The release step decides tha
 ## Add an app
 
 The app needs what `rocket shots` needs: `.local-screenshots.conf`, its capture script and its `.monkr` designs
-([rocket/docs/screenshots.md](../../rocket/docs/screenshots.md)). Then:
+([rocket/docs/screenshots.md](../../rocket/docs/screenshots.md)). `add-app.sh <repo folder> <App name> [lines]` writes the workflow:
 
 ```yaml
 # .github/workflows/store-pictures.yml
@@ -34,6 +34,7 @@ jobs:
 - **One Mac job** takes its devices in turn. More entries in `legs` finish sooner and use more of the account's five Macs.
 - **`build-artifact`** names an artifact of the same run with the test build (`Build/Products` as `.tgz`). Then nothing is compiled
   again: `bin/xcodebuild` answers the capture script's build request with that build.
+- **`iphone+ipad`** in `legs` is one run of a script that takes both by itself, `iphone ipad` one run each.
 - **`nested: true`** for a script that finds `_shared` three folders up instead of two.
 - **`art: true`** also draws the product page header and search picture. Off by default: the store keeps the approved ones it has until
   their design is in `creative-assets` here.
