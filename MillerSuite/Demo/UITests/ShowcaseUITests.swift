@@ -32,15 +32,15 @@ import XCTest
         let pack = app.buttons.matching(identifier: "SuitePack.p1").allElementsBoundByIndex.last { $0.isHittable }
         pack?.tap(); sleep(1); shot("packs-5-picked")
         if pack != nil { XCTAssertTrue(app.buttons["SuiteShowcaseBuy"].label.contains("Harbor")) }
-        app.swipeUp(); app.swipeUp(); sleep(1); shot("packs-6-end")
         let bundle = app.buttons["SuiteBundle.suite"].firstMatch
-        XCTAssertTrue(bundle.exists)
-        if bundle.isHittable {
-            bundle.tap(); sleep(1); shot("packs-7-bundle"); assertBuyingIsInView()
-            XCTAssertTrue(app.staticTexts["SuiteRenewalLine"].label.contains("$80.00"))
-            app.buttons["SuiteShowcaseBack"].tap(); sleep(1)
-            XCTAssertTrue(app.buttons["SuiteOffer.all"].isSelected)
-        }
+        for _ in 0..<8 where !bundle.isHittable { page.swipeUp(); sleep(1) }
+        page.swipeUp(velocity: .slow); sleep(1); shot("packs-6-end")
+        for _ in 0..<4 where !bundle.isHittable { page.swipeDown(velocity: .slow); sleep(1) }
+        XCTAssertTrue(bundle.isHittable)
+        bundle.tap(); sleep(1); shot("packs-7-bundle"); assertBuyingIsInView()
+        XCTAssertTrue(app.staticTexts["SuiteRenewalLine"].label.contains("$80.00"))
+        app.buttons["SuiteShowcaseBack"].tap(); sleep(1)
+        XCTAssertTrue(app.buttons["SuiteOffer.all"].isSelected)
         app.buttons["SuiteShowcaseBuy"].tap(); sleep(2); shot("packs-8-bought")
         XCTAssertFalse(app.buttons["SuiteOffer.all"].exists, "what was bought is no longer for sale")
     }
@@ -59,7 +59,11 @@ import XCTest
         for _ in 0..<14 where !app.descendants(matching: .any)["SuiteShowcasePrivacy"].firstMatch.isHittable { page.swipeUp() }
         shot("large-end"); XCTAssertTrue(app.descendants(matching: .any)["SuiteShowcasePrivacy"].firstMatch.isHittable); XCTAssertTrue(app.buttons["SuiteShowcaseBuy"].isHittable)
     }
-    func testXXXL() { open(size: "UICTContentSizeCategoryXXXL"); shot("xxxl"); assertBuyingIsInView() }
+    func testXXXL() {
+        open(size: "UICTContentSizeCategoryXXXL"); shot("xxxl")
+        // On a small phone the terms and links move into the page.
+        if app.windows.firstMatch.frame.height >= 750 { assertBuyingIsInView() } else { XCTAssertTrue(app.buttons["SuiteShowcaseBuy"].isHittable) }
+    }
     func testLandscape() { open(["-subs"]); XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("landscape"); assertBuyingIsInView(); XCUIDevice.shared.orientation = .portrait }
     func testGerman() { open(["-subs", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]); shot("german"); XCTAssertTrue(app.staticTexts["SuiteRenewalLine"].label.contains("automatisch")) }
     func testAudit() throws {
