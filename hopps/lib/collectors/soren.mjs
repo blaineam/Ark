@@ -7,6 +7,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { putSnapshot, get } from '../db.mjs';
 import { sorenConfigDir, isGuestSuite } from '../qa.mjs';
@@ -99,7 +100,19 @@ export async function configuredSuites(a) {
   return suites;
 }
 
+// Runs of an app's own GitHub QA workflow join the board here (soren/lib/pull.mjs), a few times an hour.
+const PULL_EVERY_MS = 10 * 60_000;
+let pulledAt = 0;
+function pullFromGithub() {
+  const soren = fileURLToPath(new URL('../../../soren/soren.mjs', import.meta.url));
+  if (Date.now() - pulledAt < PULL_EVERY_MS || !existsSync(soren) || !existsSync(DIR)) return;
+  pulledAt = Date.now();
+  // Its own process: a slow network never holds up the collector, and the results show at the next round.
+  spawn(process.execPath, [soren, 'pull'], { stdio: 'ignore', timeout: 5 * 60_000 }).on('error', () => {}).unref();
+}
+
 export async function collect({ cfg, apps }) {
+  pullFromGithub();
   const appOf = (project) => apps.find((a) => a.name.toLowerCase() === String(project).toLowerCase())?.name || project;
   const projects = {};
   const entry = (name) => (projects[appOf(name)] ||= { app: appOf(name), project: name, running: null, latest: null, history: [] });

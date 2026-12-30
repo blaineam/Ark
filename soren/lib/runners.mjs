@@ -22,6 +22,7 @@ import { createNasRunner } from './nas.mjs';
 import { runHank } from './hank.mjs';
 import { withHankLease } from './hanklease.mjs';
 import { remoteOptions, remoteCapture, clusterConfigured } from './remote.mjs';
+import { treeState } from './checkpoint.mjs';
 
 // ---- shared helpers --------------------------------------------------------
 
@@ -58,7 +59,32 @@ function ensurePrivateDir(dir) {
 }
 function derivedDataPath(suite, ctx) {
   if (suite.derivedDataPath) return resolve(abs(ctx.root, suite.derivedDataPath));
-  return join('/tmp', `soren-dd-${slug(ctx.project)}-${slug(suite.name)}${checkoutTag(ctx)}`);
+  // Suites that name the same `buildGroup` share one folder, so the app is compiled once for all of them.
+  return join('/tmp', `soren-dd-${slug(ctx.project)}-${slug(suite.buildGroup || suite.name)}${checkoutTag(ctx)}`);
+}
+
+// Host builds this run has already made for the QA guest, by build settings: a later suite of the same `buildGroup`
+// tests the products as they are, with no second xcodebuild. Only while the sources haven't changed since the build.
+const groupBuilds = new Map();
+// Which tests run, and how, is the guest's business: a shared build must hold every test target, whichever suite builds first.
+const SELECTION_FLAG = /^-(only-testing|skip-testing)(:|$)/;
+const RUN_FLAG = /^-(parallel-testing-enabled|parallel-testing-worker-count|maximum-concurrent-test-simulator-destinations|collect-test-diagnostics|test-timeouts-enabled|default-test-execution-time-allowance|maximum-test-execution-time-allowance|test-iterations)$/;
+export function buildOnlyArgs(extraArgs = []) {
+  const out = [];
+  for (let i = 0; i < extraArgs.length; i++) {
+    if (SELECTION_FLAG.test(extraArgs[i])) { if (!extraArgs[i].includes(':')) i++; } else if (RUN_FLAG.test(extraArgs[i])) i++;
+    else if (!/^-(retry-tests-on-failure|run-tests-until-failure)$/.test(extraArgs[i])) out.push(extraArgs[i]);
+  }
+  return out;
+}
+export function groupBuildKey(suite, ctx, { projPath, destination, dd }) {
+  if (!suite.buildGroup) return null;
+  return JSON.stringify([resolve(ctx.root || '.'), suite.buildGroup, projPath, suite.scheme, suite.cwd || '', destination, dd,
+    suite.signing || null, suite.coverage !== false, buildOnlyArgs(suite.extraArgs), suite.env || null, ctx.env?.DEVELOPER_DIR || '']);
+}
+export function reusableBuild(key, state, { builds = groupBuilds } = {}) {
+  const b = key && state ? builds.get(key) : null;
+  return b && b.state === state && existsSync(b.xctestrun) ? b : null;
 }
 
 // Replace any secret VALUE with a fixed mask so credentials can never leak into
@@ -541,7 +567,19 @@ async function runXcodebuild(suite, ctx) {
   let projFlag = null, projPath = null;
   if (suite.workspace) { projFlag = '-workspace'; projPath = resolve(abs(ctx.root, suite.workspace)); }
   else if (suite.project) { projFlag = '-project'; projPath = resolve(abs(ctx.root, suite.project)); }
-  if (projPath && suite.xcodegen) {
+  // Decided up front, because a suite that reuses its group's build must not regenerate the project under it.
+  const destination = suite.destination || (isMac ? 'platform=macOS' : 'platform=iOS Simulator,name=iPhone 17 Pro');
+  // An iPhone/iPad simulator suite runs in the QA guest (Hank's Tart VM), not on this Mac, when ~/.soren/vm.json says
+  // `"simulators": true` (or SOREN_VM_SIM=1). A suite's own `vm: false` keeps it local. Host work is compile-only.
+  const simVm = !isMac && suite.vm !== false && qaVm.simVmEnabled() && !!qaVm.parseSimDestination(destination);
+  // A macOS suite without its own `vm` setting runs its tests in the guest too when vm.json says `"macos": true`, so no app UI opens on this Mac.
+  const macVm = isMac && suite.vm === undefined && qaVm.macVmEnabled();
+  // `vm: true | {…}` (macOS xcodebuild-test only): build on this Mac, run the tests in the QA guest (lib/vm.mjs).
+  const useVm = (((!!suite.vm || macVm) && isMac) || simVm) && suite.action !== 'build';
+  const buildDestination = simVm ? `generic/platform=${qaVm.parseSimDestination(destination).platform} Simulator` : destination;
+  const groupKey = useVm ? groupBuildKey(suite, ctx, { projPath, destination: buildDestination, dd: derivedDataPath(suite, ctx) }) : null;
+  const reuse = reusableBuild(groupKey, groupKey && treeState(ctx.root));
+  if (projPath && suite.xcodegen && !reuse) {
     // ALWAYS regenerate, not just when the project is missing. An xcodegen project lists the
     // files that existed when it was generated, so a stale one silently compiles yesterday's
     // source list: after a commit adds Engine.swift, a project generated before it reports
@@ -561,17 +599,11 @@ async function runXcodebuild(suite, ctx) {
   }
   if (!suite.derivedDataPath) ensurePrivateDir(derivedDataPath(suite, ctx));
   // Clear iCloud conflict copies under the project dir before building.
-  if (projPath) sweepConflictCopies(dirname(projPath), ctx.quiet ? null : ctx.log);
-  const destination = suite.destination || (isMac ? 'platform=macOS' : 'platform=iOS Simulator,name=iPhone 17 Pro');
-  // An iPhone/iPad simulator suite runs in the QA guest (Hank's Tart VM), not on this Mac, when ~/.soren/vm.json says
-  // `"simulators": true` (or SOREN_VM_SIM=1). A suite's own `vm: false` keeps it local. Host work is compile-only.
-  const simVm = !isMac && suite.vm !== false && qaVm.simVmEnabled() && !!qaVm.parseSimDestination(destination);
+  if (projPath && !reuse) sweepConflictCopies(dirname(projPath), ctx.quiet ? null : ctx.log);
   // With guest mode on, a simulator the guest can't host yet (watch, tv, vision) must not quietly run on this Mac instead.
   if (!isMac && !simVm && suite.vm !== false && qaVm.simVmEnabled() && / Simulator\b/.test(destination) && (suite.action || 'test') === 'test') {
     return { name: suite.name, ok: false, skipped: true, ms: 0, summary: `not run: ${destination.replace(/,.*/, '')} suites can't run in the QA guest yet and QA never uses simulators on this Mac`, output: '' };
   }
-  // A macOS suite without its own `vm` setting runs its tests in the guest too when vm.json says `"macos": true`, so no app UI opens on this Mac.
-  const macVm = isMac && suite.vm === undefined && qaVm.macVmEnabled();
 
   // For a simulator run, best-effort pre-boot the named device so the test host
   // launches without a cold-boot timeout. macOS destinations need no boot.
@@ -610,7 +642,10 @@ async function runXcodebuild(suite, ctx) {
   // updates when an App Store Connect API key is present, so the interactive session is never spent.
   const ascKey = process.env.ASC_API_KEY_PATH && process.env.ASC_API_KEY_ID
     && process.env.ASC_API_ISSUER_ID;
-  const signArgs = suite.signing?.team
+  // A machine with no signing identity (a GitHub runner, the QA guest) sets SOREN_ADHOC_SIGN=1: a simulator doesn't check
+  // provisioning, it only needs the entitlements embedded, which ad-hoc signing (identity "-") does.
+  const adhoc = suite.signing?.team && !isMac && env.SOREN_ADHOC_SIGN === '1';
+  const signArgs = adhoc ? ['CODE_SIGN_IDENTITY=-', 'CODE_SIGNING_REQUIRED=NO', 'CODE_SIGNING_ALLOWED=YES'] : suite.signing?.team
     ? [`DEVELOPMENT_TEAM=${suite.signing.team}`, 'CODE_SIGN_STYLE=Automatic',
        ...(ascKey
          ? ['-allowProvisioningUpdates',
@@ -636,7 +671,7 @@ async function runXcodebuild(suite, ctx) {
   // `collectTestDiagnostics: 'on-failure'` to get Xcode's default back.
   const diagArgs = action === 'test' && !(suite.extraArgs || []).includes('-collect-test-diagnostics')
     ? ['-collect-test-diagnostics', suite.collectTestDiagnostics || 'never'] : [];
-  const args = [action, projFlag, projPath, '-scheme', suite.scheme, '-destination', (simVm && action === 'build') ? `generic/platform=${qaVm.parseSimDestination(destination).platform} Simulator` : destination,
+  const args = [action, projFlag, projPath, '-scheme', suite.scheme, '-destination', (simVm && action === 'build') ? buildDestination : destination,
     ...signArgs, '-derivedDataPath', derivedDataPath(suite, ctx), ...diagArgs,
     ...(wantCoverage ? ['-enableCodeCoverage', 'YES', '-resultBundlePath', resultBundle] : [])]
     .filter(Boolean);
@@ -649,25 +684,24 @@ async function runXcodebuild(suite, ctx) {
   }
   if (suite.extraArgs) args.push(...suite.extraArgs);
   ctx.log?.(`derivedDataPath: ${args[args.indexOf('-derivedDataPath') + 1]}`);
-  // `vm: true | {…}` (macOS xcodebuild-test only): build on this Mac, run the tests in the UTM QA guest (lib/vm.mjs).
-  const useVm = (((!!suite.vm || macVm) && isMac) || simVm) && action === 'test';
-  let vmUnreachable = false;
+  let vmUnreachable = false, waitMs = 0;
   let { code, out } = useVm ? { code: 0, out: '' } : await capture('xcodebuild', args, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
   if (useVm) {
     const dd = derivedDataPath(suite, ctx);
     const vmCfg = qaVm.resolveVmConfig(suite.vm, process.env);
-    const buildArgs = qaVm.hostBuildArgs({ projFlag, projPath, scheme: suite.scheme, destination: simVm ? `generic/platform=${qaVm.parseSimDestination(destination).platform} Simulator` : destination, signArgs, dd, coverage: wantCoverage, extraArgs: suite.extraArgs });
-    ctx.log?.('VM mode: building for testing on this Mac, tests run in the QA VM');
+    const buildArgs = qaVm.hostBuildArgs({ projFlag, projPath, scheme: suite.scheme, destination: buildDestination, signArgs, dd, coverage: wantCoverage, extraArgs: suite.buildGroup ? buildOnlyArgs(suite.extraArgs) : suite.extraArgs });
+    ctx.log?.(reuse ? `VM mode: using the build "${suite.buildGroup}" that ${reuse.suite} made earlier in this run` : 'VM mode: building for testing on this Mac, tests run in the QA VM');
     const tBuild = Date.now();
-    const built = await capture('xcodebuild', buildArgs, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
-    ctx.log?.(`VM timing: host build-for-testing took ${Math.round((Date.now() - tBuild) / 1000)}s`);
-    const xctestrun = qaVm.findXctestrun(dd, suite.scheme);
+    const built = reuse ? { code: 0, out: '' } : await capture('xcodebuild', buildArgs, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
+    if (!reuse) ctx.log?.(`VM timing: host build-for-testing took ${Math.round((Date.now() - tBuild) / 1000)}s`);
+    const xctestrun = reuse ? reuse.xctestrun : qaVm.findXctestrun(dd, suite.scheme);
+    if (groupKey && !reuse && built.code === 0 && xctestrun) groupBuilds.set(groupKey, { suite: suite.name, xctestrun, state: treeState(ctx.root) });
     if (built.code !== 0 || !xctestrun) {
       code = built.code || 1; out = built.out + (xctestrun ? '' : '\nno .xctestrun produced by build-for-testing\n');
     } else {
       const g = await qaVm.runInGuest({ cfg: vmCfg, dd, sourceDir: resolve(ctx.root || "."), xctestrun, selection: qaVm.guestSelectionArgs(suite.extraArgs),
         diagMode: suite.collectTestDiagnostics || 'never', destination: simVm ? destination : undefined, coverage: wantCoverage, resultBundle, label: `${ctx.project}/${suite.name}`, ctx });
-      code = g.code; vmUnreachable = !!g.unreachable;
+      code = g.code; vmUnreachable = !!g.unreachable; waitMs = g.waitMs || 0;
       // test-without-building ends with `** TEST EXECUTE SUCCEEDED **` (not `** TEST SUCCEEDED **`); normalise so the
       // result logic below reads one marker.
       out = built.out + maskText(g.out, ctx.mask).replace(/\*\* TEST EXECUTE (SUCCEEDED|FAILED) \*\*/g, '** TEST $1 **');
@@ -696,9 +730,9 @@ async function runXcodebuild(suite, ctx) {
       ({ code, out } = await capture('xcodebuild', args, { cwd: abs(ctx.root, suite.cwd), env }, ctx));
     }
   }
-  const ms = Date.now() - t0;
+  const ms = Date.now() - t0 - waitMs;   // the time spent waiting for another suite's turn is reported on its own
   shutdownIfBootedHere();
-  if (vmUnreachable) return { name: suite.name, ok: false, ms, summary: 'QA VM unreachable (not a test failure)', output: out, vmUnreachable: true };
+  if (vmUnreachable) return { name: suite.name, ok: false, ms, summary: 'QA VM unreachable (not a test failure)', output: out, vmUnreachable: true, ...(waitMs ? { waitMs } : {}) };
   if (action === 'build') {
     const built = code === 0 && /\*\* BUILD SUCCEEDED \*\*/.test(out);
     return { name: suite.name, ok: built, ms, summary: built ? 'BUILD SUCCEEDED' : `build failed (exit ${code})`, output: out };
@@ -732,6 +766,7 @@ async function runXcodebuild(suite, ctx) {
   const belowFloor = ok && floor > 0 && coverage && coverage.percent < floor;
   const finalSummary = coverage ? `${summary} · ${coverage.percent}% lines` : summary;
   return { name: suite.name, ok: ok && !belowFloor, ms,
+    ...(waitMs ? { waitMs } : {}),
     summary: belowFloor ? `${finalSummary} · BELOW FLOOR ${floor}%` : finalSummary, output: out, ...(coverage ? { coverage } : {}) };
 }
 

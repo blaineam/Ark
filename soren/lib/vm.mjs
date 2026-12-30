@@ -436,8 +436,10 @@ export async function runInGuest({ cfg, dd, sourceDir, xctestrun, selection, dia
   if (found.error) return { code: EXIT_VM_UNREACHABLE, out: found.error + '\n', unreachable: true };
   const c = found.cfg;
   ctx.log?.(`QA VM: ${target(c)}`);
+  const tLock = Date.now();
   const lock = await acquireLock(label, { timeoutMs: c.lockTimeoutMs, log: ctx.log });
-  if (!lock.ok) return { code: EXIT_VM_UNREACHABLE, out: `QA VM lock held by ${JSON.stringify(lock.owner)} for over ${Math.round(c.lockTimeoutMs / 60000)} min; giving up\n`, unreachable: true };
+  const waitMs = Date.now() - tLock;   // another suite's turn is not this suite's test time
+  if (!lock.ok) return { code: EXIT_VM_UNREACHABLE, out: `QA VM lock held by ${JSON.stringify(lock.owner)} for over ${Math.round(c.lockTimeoutMs / 60000)} min; giving up\n`, unreachable: true, waitMs };
 
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '-' + process.pid;
   const runDir = `/Users/${c.user}/qa/run-${stamp}`;
@@ -459,7 +461,7 @@ export async function runInGuest({ cfg, dd, sourceDir, xctestrun, selection, dia
     const pr = productsDir(dd);
     ctx.log?.(`syncing products → ${c.host}:${pr}`);
     const sync = await run('rsync', ['-a', '--delete', '-e', rsyncSshArg(c), '--rsync-path', guestProductsPrep(pr), pr + '/', `${target(c)}:${pr}/`], { timeoutMs: 20 * 60_000, ctx });
-    if (sync.code !== 0) return { code: sync.timedOut ? EXIT_VM_UNREACHABLE : 1, out: sync.out + `rsync to the QA VM failed (exit ${sync.code})\n`, unreachable: sync.timedOut };
+    if (sync.code !== 0) return { code: sync.timedOut ? EXIT_VM_UNREACHABLE : 1, out: sync.out + `rsync to the QA VM failed (exit ${sync.code})\n`, unreachable: sync.timedOut, waitMs };
 
     lap('products synced');
     if (sourceDir && process.env.SOREN_VM_NO_SOURCES !== '1') {
@@ -523,7 +525,7 @@ export async function runInGuest({ cfg, dd, sourceDir, xctestrun, selection, dia
     // products are ~1 GB per suite and the next run re-syncs them anyway, so drop them instead of letting them pile up.
     if (process.env.SOREN_VM_KEEP_PRODUCTS !== '1') spawnSync('ssh', [...sshBaseArgs(c, { connectTimeoutS: 5 }), target(c), guestProductsDrop(pr) + (sourceDir ? '; ' + guestProductsDrop(sourceDir) : '')], { timeout: 60000 });
     lap('result pulled, done');
-    return { code, out };
+    return { code, out, waitMs };
   } finally {
     process.off('SIGINT', hInt); process.off('SIGTERM', hTerm); process.off('exit', cleanup);
     cleaned = true; lock.release();

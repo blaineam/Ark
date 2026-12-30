@@ -111,6 +111,13 @@ neither line present it falls back to `TEST SUCCEEDED` / `TEST FAILED`. Use `wor
 `project` for a workspace. **Requires macOS + Xcode**; on any other host the
 suite is reported `skipped`.
 
+**One build for several suites (`buildGroup`).** Suites with the same `buildGroup: 'ios'` share one derived-data folder.
+In VM mode the app is built once per run, with every test target of the scheme, and each later suite of the group tests
+those products without a second build. Group only suites with the same scheme, platform, signing, `env` and `coverage`
+setting; one that differs, or sources that changed since the build, simply gets its own build.
+
+**Waiting is not testing.** The time a suite waits for the QA guest is reported as `waitMs`, apart from `ms`.
+
 **VM dialog watcher.** `vm.dismissDialogs` (default `true`), `vm.dialogOwners` and `vm.dialogButtons`
 control the guest process that approves permission prompts; see `qa-vm/README.md` for the defaults.
 
@@ -290,3 +297,13 @@ while they run, so every Soren run, agent and Hank flow on the Mac shares one ad
 `hank status`). The per-device locks stay: they keep two suites off the same device; the slot caps how
 many run at once (defaults: sim 2, emu 1; `~/.hank/config.json` overrides). A slot is a limiter, not a
 gate: with no Hank binary, `SOREN_NO_HANK=1`, or no slot free within an hour, the suite runs without one.
+
+### Picking up an interrupted run
+
+A run that was killed part-way leaves a note of the suites that had passed. The next `soren run` or `soren all` of the
+same project carries those passes over and runs only the rest, as long as nothing changed: same checkout, commit and
+uncommitted changes, same tools repo, same suite settings, same OS and Xcode, within a day. Failures always run again.
+
+- `--fresh` (or `SOREN_FRESH=1`) runs everything, whatever is noted. Use it after changing a git-ignored input by hand.
+- `--resume` also carries over the passes of a run that finished red.
+- A carried result keeps its own time and is marked `carriedFrom` in the record and the table. `soren ci` never carries any.

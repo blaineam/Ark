@@ -19,7 +19,7 @@ export function printTable(results, { title = 'results' } = {}) {
   console.log(c.dim(`  ${'suite'.padEnd(nameW)}  status  ${'summary'.padEnd(sumW)}  time`));
   for (const r of results) {
     const badge = r.skipped ? c.gray('SKIP') : r.ok ? c.green('PASS') : c.red('FAIL');
-    const line = `  ${r.name.padEnd(nameW)}  ${badge}    ${(r.summary || '').padEnd(sumW)}  ${c.dim(fmtMs(r.ms || 0))}`;
+    const line = `  ${r.name.padEnd(nameW)}  ${badge}    ${(r.summary || '').padEnd(sumW)}  ${c.dim(fmtMs(r.ms || 0))}${r.waitMs >= 60_000 ? c.dim(` (+${Math.round(r.waitMs / 60_000)} min waiting its turn)`) : ''}${r.carriedFrom ? c.dim(` (carried over from ${r.carriedFrom})`) : ''}`;
     console.log(line);
   }
   const totalMs = results.reduce((n, r) => n + (r.ms || 0), 0);
@@ -67,11 +67,15 @@ ${cases}
   return path;
 }
 
-// Machine-readable snapshot for `soren ci` (one JSON object on stdout).
-export function toJson(project, results) {
+// Machine-readable snapshot for `soren ci`: soren-results.json, which `soren pull` turns into a run record on the Mac.
+export function toJson(project, results, { tested = {}, mask = (s) => s } = {}) {
   return {
     project: project.name,
+    ...tested,
     ok: results.every((r) => r.ok),
-    suites: results.map((r) => ({ name: r.name, ok: r.ok, skipped: !!r.skipped, ms: r.ms || 0, summary: r.summary || '' })),
+    suites: results.map((r) => ({ name: r.name, ok: r.ok, skipped: !!r.skipped, ms: r.ms || 0, summary: r.summary || '',
+      ...(project.suites?.[r.name]?.destination ? { destination: project.suites[r.name].destination } : {}),
+      ...(r.coverage ? { coverage: r.coverage } : {}),
+      ...(r.ok || r.skipped || !r.output ? {} : { tail: mask(String(r.output)).slice(-2000) }) })),
   };
 }

@@ -75,3 +75,37 @@ zero-dependency pure Node, there is nothing to install after checkout.
 An alternative, if you can't add a cross-repo checkout, is to **vendor** Soren
 (copy `soren/` in) — it's small and self-contained. The checkout-alongside
 approach keeps a single source of truth.
+
+## Apps on GitHub's Macs
+
+GitHub's standard macOS runners are free for public repositories, five jobs at a time per account. One reusable
+workflow, `.github/workflows/apple-qa.yml` in this repository, runs an app's own soren suites there, one job each. In the app:
+
+```yaml
+# .github/workflows/qa.yml
+name: qa
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'qa-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  qa:
+    uses: <owner>/<tools repo>/.github/workflows/apple-qa.yml@<full commit sha>
+    with: { app: MyApp, ark-ref: <the same sha>, suites: '["unit","ui"]' }
+```
+
+```js
+// soren.config.mjs
+github: { repo: 'owner/MyApp', workflow: 'qa.yml' },
+```
+
+- **No secrets.** The workflow takes none, so a stranger's pull request can't reach any. Never use `pull_request_target`.
+- **Signing.** Suites with `signing` build for the simulator with ad-hoc signing there (`SOREN_ADHOC_SIGN=1`): the
+  entitlements are embedded and nothing needs a certificate. A suite that needs a real profile (a device or signed Mac
+  build) stays on a Mac that has one.
+- **Results.** `soren pull` (Hopps runs it every 10 minutes) fetches finished runs into `~/.soren`, so the QA cards show
+  them. It reads runs of the repository's own code only (push, schedule, started by hand), never a pull request's.
+- **A red run.** Use GitHub's "Re-run failed jobs": the green suites keep their results.
+- Never attach your own Mac to a public repository as a self-hosted runner.

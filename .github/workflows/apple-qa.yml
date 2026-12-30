@@ -1,0 +1,76 @@
+# QA for one app on GitHub's free macOS runners: the app's own soren suites, one job each, so every app shares one setup.
+# An app's repository calls it (see soren/docs/ci.md, "Apps on GitHub's Macs"):
+#
+#   permissions: { contents: read }
+#   jobs:
+#     qa:
+#       uses: blaineam/ark/.github/workflows/apple-qa.yml@<full commit sha>
+#       with: { app: MyApp, ark-ref: <the same sha>, suites: '["unit","ui"]' }
+#
+# It takes no secrets on purpose: a pull request's code runs here. Never call it from pull_request_target.
+# Results leave as soren-results-* artifacts, which `soren pull` brings to the Mac for the Hopps QA cards.
+name: apple-qa
+on:
+  workflow_call:
+    inputs:
+      app: { type: string, required: true, description: 'The name in the app''s soren.config.mjs' }
+      ark-ref: { type: string, required: true, description: 'Commit of this repository to take soren from' }
+      suites: { type: string, required: true, description: 'JSON list of soren suites, one job each' }
+      runner: { type: string, default: macos-26 }
+      timeout: { type: number, default: 120, description: 'Minutes for one suite' }
+      max-parallel: { type: number, default: 3, description: 'An account gets five macOS jobs at once, across all its repositories' }
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.max-parallel }}
+      matrix:
+        suite: ${{ fromJSON(inputs.suites) }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      # Side by side, the layout soren and the apps' local package paths expect: <Apps>/<App> and <Apps>/_shared.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ${{ inputs.app }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: blaineam/ark
+          ref: ${{ inputs.ark-ref }}
+          path: _shared
+          persist-credentials: false
+      - name: Machine
+        run: |
+          sw_vers; xcodebuild -version; node --version
+          xcrun simctl list runtimes available
+          df -h /
+      - name: Run ${{ matrix.suite }}
+        env:
+          APP: ${{ inputs.app }}
+          SUITE: ${{ matrix.suite }}
+          # No signing identity here, and none is ever added: simulator builds embed their entitlements with ad-hoc signing.
+          SOREN_ADHOC_SIGN: '1'
+          SIGN_ADHOC: '1'
+          GATE_IN_GUEST: github
+          SOREN_JSON: ${{ runner.temp }}/soren/soren-results.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/soren"
+          cd "$APP"
+          node ../_shared/soren/soren.mjs ci "$APP" "$SUITE" --junit "$RUNNER_TEMP/soren/soren-junit.xml"
+      - name: Load at the end
+        if: always()
+        run: uptime; df -h /
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: soren-results-${{ matrix.suite }}
+          path: ${{ runner.temp }}/soren/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14

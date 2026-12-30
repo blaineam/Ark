@@ -27,7 +27,9 @@ import {
 } from './lib/runners.mjs';
 import { printTable, writeJUnit, toJson } from './lib/report.mjs';
 import { withHankLease } from './lib/hanklease.mjs';
-import { startRun, finishRun, waitTurn } from './lib/history.mjs';
+import { startRun, finishRun, waitTurn, testedOn } from './lib/history.mjs';
+import { treeState, suiteState, carriedPasses, openCheckpoint, notePass, closeCheckpoint } from './lib/checkpoint.mjs';
+import { pull } from './lib/pull.mjs';
 import { importHistory } from './lib/import-history.mjs';
 import { askSecret } from './lib/prompt.mjs';
 
@@ -84,8 +86,28 @@ async function runMany(project, names, { quiet = false, banner = true, kind = 'r
   if (banner) { quip(pick(quips.run)); }
   const handle = startRun(project, names, kind);
   await waitTurn(handle, { log: (m) => warn(m) });
+  // An interrupted run picks up where it stopped (lib/checkpoint.mjs). CI starts clean every time.
+  const state = kind === 'ci' ? null : treeState(project.root);
+  const { os, osBuild, xcode } = state ? testedOn(null) : {};
+  const suiteKey = (n) => suiteState(project.suites[n], [os, osBuild, xcode].join(' '));
+  const fresh = flags.has('--fresh') || process.env.SOREN_FRESH === '1';
+  const carried = Object.fromEntries(Object.entries(carriedPasses(project.name, state, { resume: flags.has('--resume'), fresh }))
+    .filter(([n, s]) => project.suites[n] && s.suite === suiteKey(n)));
+  openCheckpoint(project.name, state, carried);
   const results = [];
-  for (const n of names) results.push(await runSuite(project, n, { quiet }));
+  for (const n of names) {
+    if (carried[n]) {
+      if (!quiet) ok(`${n}: already passed at ${carried[n].endedAt} on this exact code, in a run that didn't finish — carried over (--fresh runs it again)`);
+      results.push({ ...carried[n].result, name: n, carriedFrom: carried[n].endedAt });
+      continue;
+    }
+    const r = await runSuite(project, n, { quiet });
+    results.push(r);
+    // Only a pass of the code the run started with counts: someone may have edited the checkout meanwhile.
+    if (state && r.ok && !r.skipped && treeState(project.root) === state) notePass(project.name, state, n, suiteKey(n), r);
+  }
+  // The test machine being down says nothing about the code: such a run still counts as interrupted.
+  if (state && !results.some((r) => r.vmUnreachable)) closeCheckpoint(project.name, results.every((r) => r.ok || r.skipped));
   finishRun(handle, project, results, { mask: (t) => maskText(t, MASK) });
   return results;
 }
@@ -324,7 +346,7 @@ async function cmdCi(name, suiteNames, { junit, json = true } = {}) {
   info(`JUnit → ${junitPath}`);
   if (json) {
     const jsonPath = process.env.SOREN_JSON || join(process.cwd(), 'soren-results.json');
-    await writeFile(jsonPath, JSON.stringify(toJson(project, results), null, 2));
+    await writeFile(jsonPath, JSON.stringify(toJson(project, results, { tested: testedOn(project.root), mask: (t) => maskText(t, MASK) }), null, 2));
     info(`JSON  → ${jsonPath}`);
   }
   // GitHub Actions step summary, when available.
@@ -345,10 +367,11 @@ function usage() {
   ${c.plume('migrate')} <project>          run the migration/regression suite(s) only
   ${c.plume('ci')} <project> [suite…]      CI entrypoint: table + JUnit XML + JSON + strict exit code
   ${c.plume('list')}                       projects that have a soren config
+  ${c.plume('pull')} [project…]          fetch the results of the project's GitHub QA workflow (config: github: { repo, workflow })
   ${c.plume('import-history')}             rebuild ~/.soren run history from transcripts, logs, ci snapshots and Xcode results
   ${c.plume('init')} <project>             scaffold a starter soren.config.mjs
 
-  ${c.dim('flags:')}  --quiet (suppress child output)   --junit <path> (ci)
+  ${c.dim('flags:')}  --quiet (suppress child output)   --junit <path> (ci)   --fresh (carry nothing over)   --resume (also carry a red run's passes)
 
   ${c.dim('config lives WITH each project: <Apps>/<Project>/soren.config.mjs (or _shared/soren/projects/<name>.config.mjs).')}
   ${c.dim('suite types: ' + Object.keys(RUNNERS).join(', ') + ' — see _shared/soren/docs/config.md')}
@@ -375,6 +398,16 @@ try {
     case 'ci': await cmdCi(pos[0], pos.slice(1), { junit: valOf('--junit') }); break;
     case 'list': await cmdList(); break;
     case 'all': await cmdAll({ tags: (valOf('--tag') || 'regression').split(','), only: (valOf('--project') || '').split(',').filter(Boolean), skip: (valOf('--skip') || '').split(',').filter(Boolean) }); break;
+    case 'pull': {
+      const names = pos.length ? pos : (await discoverProjects()).map((p) => p.name);
+      for (const n of names) {
+        let project; try { project = await loadProject(n); } catch (e) { if (pos.length) throw e; continue; }
+        if (!project.github && !pos.length) continue;
+        const r = pull(project, { log: (m) => info(`${project.name}: ${m}`) });
+        info(`${project.name}: ${r.reason || `${r.imported} new GitHub run(s)`}`);
+      }
+      break;
+    }
     case 'import-history': {
       const names = (await discoverProjects()).map((p) => p.name);
       await importHistory({ appsRoot: APPS_ROOT, projectNames: names, log: (m) => info(m) });

@@ -198,6 +198,7 @@ export async function loadProject(name) {
     suites,
     migration: cfg.migration || null,
     release: cfg.release || null,
+    github: cfg.github || null,
     _configPath: found.path,
     _kind: found.kind,
   };
