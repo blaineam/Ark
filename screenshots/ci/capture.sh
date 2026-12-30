@@ -28,6 +28,7 @@ KEYS=(); while IFS= read -r k; do KEYS+=("$k"); done < <(conf '$(for d in "${DEV
 python3 -m venv "${TMPDIR:-/tmp}/shots-venv"
 export PATH="$HERE/bin:${TMPDIR:-/tmp}/shots-venv/bin:$PATH"
 python3 -m pip install -q --disable-pip-version-check pillow
+for t in xcodegen:xcodegen timeout:coreutils; do command -v "${t%:*}" >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q "${t#*:}"; done
 
 # One simulator per device, on the newest runtime that can host it. The machine's stock ones may sit on an older system.
 fresh() { # <platform> <name> <device type>
