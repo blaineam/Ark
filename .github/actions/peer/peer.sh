@@ -93,13 +93,9 @@ connect)
       echo "  User $(cat "$dir/open/user")"; echo "  IdentityFile $dir/key"; echo "  IdentitiesOnly yes"; echo "  BatchMode yes"
       echo "  ServerAliveInterval 10"; echo "  ServerAliveCountMax 6"; echo "  ConnectTimeout 30"; echo "  LogLevel ERROR"
       echo "  ProxyCommand $dir/cloudflared access ssh --hostname $host"; } > "$dir/ssh.conf"
-    # The name is a minute old. A resolver asked too early remembers "no such host" for long, so ask one that wasn't, and pin it.
-    for _ in $(seq 1 60); do
-      ip="$(curl -fsS --max-time 10 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$host&type=A" 2>/dev/null | jq -r '[.Answer[]? | select(.type == 1) | .data][0] // empty' || true)"
-      [[ -n "$ip" ]] && break; sleep 3
-    done
-    [[ "${ip:-}" =~ ^[0-9.]+$ ]] || { say "the door's name never appeared"; exit 1; }
-    say "its name resolves"
+    # The name is seconds old, and a resolver that is asked too early goes on answering "no such host" for minutes. It is
+    # not needed: every address of Cloudflare's edge takes every name there, so use the one of the service itself.
+    ip="$(python3 -c 'import socket; print(socket.getaddrinfo("api.trycloudflare.com", 443, socket.AF_INET)[0][4][0])')"
     echo "$ip $host" | sudo tee -a /etc/hosts >/dev/null
     for i in $(seq 1 24); do ssh -F "$dir/ssh.conf" peer true 2>"$dir/ssh.err" && break; [[ $i == 24 ]] && { cat "$dir/ssh.err"; exit 1; }; sleep 5; done
     args=(); for p in $PEER_PORTS; do args+=(-L "127.0.0.1:${p%%:*}:127.0.0.1:${p##*:}"); done
