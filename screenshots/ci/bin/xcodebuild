@@ -11,6 +11,8 @@ for a in "$@"; do
 done
 if [ "$build" = 1 ] && [ -n "$dd" ] && [ -d "${SHOTS_PREBUILT:-/nonexistent}/Build/Products" ]; then
   mkdir -p "$dd/Build" && rm -rf "$dd/Build/Products" && cp -Rc "$SHOTS_PREBUILT/Build/Products" "$dd/Build/Products" 2>/dev/null || cp -R "$SHOTS_PREBUILT/Build/Products" "$dd/Build/"
+  # A test build also holds the test runner, which a script looking for "the .app" could pick.
+  rm -rf "$dd"/Build/Products/*/*-Runner.app
   echo "using the finished build from ${SHOTS_PREBUILT}"
   exit 0
 fi

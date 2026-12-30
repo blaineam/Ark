@@ -9,7 +9,8 @@ on:
       dir: { type: string, default: '.', description: 'Folder in the repository that holds .local-screenshots.conf' }
       ark-ref: { type: string, required: true, description: 'Commit of blaineam/ark to take the tools from' }
       monkr-ref: { type: string, default: 1b69c33ca5f9b816875a008d69e12f9c677ab57d, description: 'Commit of blaineam/Monkr that draws the frames' }
-      version: { type: string, default: '', description: '1.2.3, without rc: an rc and its release share one set. Empty: from the tag' }
+      version: { type: string, default: '', description: '1.2.3 or its tag; an rc and its release share one set. Empty: the tag this runs on' }
+      ref: { type: string, default: '', description: 'Commit of the app to take, when it is not the one this runs on' }
       legs: { type: string, default: '["iphone ipad"]', description: 'JSON list, one Mac job each; a job takes its devices in turn' }
       locales: { type: string, default: big8, description: 'Languages besides the base one' }
       before-capture: { type: string, default: '', description: 'Shell line for the Mac, in the app''s folder, before its capture script (xcodegen, demo files)' }
@@ -49,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           # v1.2.3-rc.4, android-v1.2.3 → 1.2.3
-          [ -n "$VERSION" ] || VERSION="$(sed -nE 's/^([a-z-]+-)?v([0-9]+(\.[0-9]+){1,2})(-(rc|beta)\.[0-9]+)?$/\2/p' <<<"$GITHUB_REF_NAME")"
+          VERSION="$(sed -E 's/^([a-z-]+-)?v([0-9]+(\.[0-9]+){1,2})(-(rc|beta)\.[0-9]+)?$/\2/' <<<"${VERSION:-$GITHUB_REF_NAME}")"
           [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "::error::version is $VERSION, expected 1.2.3"; exit 1; }
           name="store-pictures-$VERSION"; run=
           # Only a set made from this repository's own code counts, never one from a fork's pull request.
@@ -71,7 +72,7 @@ jobs:
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: "apps/${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}", persist-credentials: false }
+        with: { ref: "${{ inputs.ref || github.sha }}", path: "apps/${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}", persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: apps/_shared, persist-credentials: false }
       - if: inputs.build-artifact != ''
@@ -164,7 +165,7 @@ jobs:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: "apps/${{ inputs.app }}", persist-credentials: false }
+        with: { ref: "${{ inputs.ref || github.sha }}", path: "apps/${{ inputs.app }}", persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: blaineam/ark, ref: "${{ inputs.ark-ref }}", path: apps/_shared, persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -190,7 +191,7 @@ jobs:
           FRAME_WITH: ${{ inputs.frame-with }}
           FRAMED: ${{ github.workspace }}/framed
           VERSION: ${{ needs.plan.outputs.version }}
-          SOURCE: ${{ github.sha }}
+          SOURCE: ${{ inputs.ref || github.sha }}
         run: |
           set -euo pipefail
           shots="$(cd "$APP" && bash -c 'source ./.local-screenshots.conf >/dev/null; echo "${SCREENSHOTS_DIR:-screenshots}"')"
