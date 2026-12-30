@@ -63,8 +63,10 @@ function captionsFor(d, locale, dir) {
 	if (!base[d.key]) return null;
 	return pngs(dir).map((f) => {
 		const scene = basename(f, '.png').replace(/^\d+-/, '');
-		if (!all[d.key]?.[scene]) throw new Error(`no ${locale} caption for ${d.key}/${scene} in ${relative(appDir, file)}`);
-		return all[d.key][scene];
+		// 05-play-with-friends.png finds "friends" too.
+		const words = all[d.key]?.[scene] ?? Object.entries(all[d.key] ?? {}).find(([k]) => scene.endsWith(`-${k}`))?.[1];
+		if (!words) throw new Error(`no ${locale} caption for ${d.key}/${scene} in ${relative(appDir, file)}`);
+		return words;
 	});
 }
 const captionLocales = (d) => readdirSync(dirname(d.monkr)).map((f) => /^captions\.(.+)\.json$/.exec(f)?.[1]).filter((l) => l && LOCALE.test(l));

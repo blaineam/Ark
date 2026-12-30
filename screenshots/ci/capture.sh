@@ -3,7 +3,7 @@
 # capture.sh <app dir> <leg...>: take an app's raw store screenshots on a CI Mac with the app's own capture script.
 #
 # The script and its scenes stay the app's (CAPTURE_CMD in .local-screenshots.conf, a leg is its argument: iphone, ipad, watch,
-# mac, tv). This prepares the machine around it: one fresh simulator per device on the newest system, started and calm before
+# mac, tv; iphone+watch for a script that takes both in one go). This prepares the machine around it: one fresh simulator per device on the newest system, started and calm before
 # the first picture, and Pillow for the scripts that inspect their frames. It then refuses a set with holes, blanks or repeats.
 #
 #   CAP_LOCALES      listing languages besides the base one (default big8)
@@ -52,7 +52,8 @@ calm() { # wait until the first boot's background work is over: three cores and 
   echo "load ${load:-?} after $((n * 15)) s"
 }
 sims=()
-for leg in "$@"; do
+# shellcheck disable=SC2048
+for leg in ${*//+/ }; do
   t=com.apple.CoreSimulator.SimDeviceType
   case "$leg" in
     iphone*) sims+=("$(fresh iOS 'iPhone 17 Pro Max' $t.iPhone-17-Pro-Max)") ;;
@@ -69,19 +70,20 @@ done
 i=0
 for leg in "$@"; do
   echo "::group::$leg"
-  case "$leg" in iphone*|ipad*|watch*|tv*)
-    u="${sims[$i]}"; i=$((i + 1))
+  mine=()
+  for part in ${leg//+/ }; do
+    case "$part" in iphone*|ipad*|watch*|tv*) ;; *) continue ;; esac
+    u="${sims[$i]}"; i=$((i + 1)); mine+=("$u")
     xcrun simctl boot "$u" 2>/dev/null || true
     xcrun simctl bootstatus "$u" -b >/dev/null 2>&1 || true
-    calm ;;
-  *) u="" ;;
-  esac
+    calm
+  done
   rc=0; bash -c "$CMD \"\$1\"" _ "$leg" || rc=$?
-  [ -n "$u" ] && { xcrun simctl shutdown "$u" 2>/dev/null || true; }
+  for u in ${mine[@]+"${mine[@]}"}; do xcrun simctl shutdown "$u" 2>/dev/null || true; done
   echo "::endgroup::"
   [ "$rc" = 0 ] || { echo "::error::$leg: the capture script stopped with $rc"; tail -40 "$SHOTS_LOG" 2>/dev/null; exit "$rc"; }
   found=0
-  for k in "${KEYS[@]}"; do case "$k" in "$leg"*)
+  for k in "${KEYS[@]}"; do for part in ${leg//+/ }; do case "$k" in *"$part"*)
     n="$(find "$SHOTS/$k" -maxdepth 1 -name '*.png' 2>/dev/null | wc -l | tr -d ' ')"; found=$((found + n)); echo "$k: $n pictures in the base language"
     for d in "$SHOTS/$k"/*/; do
       l="$(basename "$d")"; [ "$l" = framed ] && continue
@@ -89,7 +91,7 @@ for leg in "$@"; do
       # Uploading a language replaces its whole set, so a partial one would remove pictures from that listing.
       { [ "$m" = 0 ] || [ "$m" = "$n" ]; } || { echo "::error::$k $l has $m of $n pictures"; exit 1; }
     done ;;
-  esac; done
+  esac; done; done
   [ "$found" -gt 0 ] || { echo "::error::$leg: no pictures"; tail -40 "$SHOTS_LOG" 2>/dev/null; exit 1; }
 done
 python3 -I "$HERE/pictures.py" check "$SHOTS"

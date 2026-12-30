@@ -28,6 +28,7 @@ jobs:
       ark-ref: <the same commit>
       version: ${{ inputs.version }}              # empty on a tag: taken from it
       legs: '["iphone ipad watch"]'               # what the capture script takes as its argument; one Mac job per entry
+      reuse: false                                # a second rc of the same version makes a new set
 ```
 
 - **One Mac job** takes its devices in turn. More entries in `legs` finish sooner and use more of the account's five Macs.
@@ -47,7 +48,7 @@ site/<device>/01.png                  transparent, for the website
 pictures.json                         version, commit, every file with its App Store slot, and whether it changed
 ```
 
-`fetch.sh <owner/repo> <version> <folder>` gets it. A second rc of the same version makes a new set (`reuse: false`).
+`fetch.sh <owner/repo> <version> <folder>` gets the newest one.
 
 ## Checks
 
