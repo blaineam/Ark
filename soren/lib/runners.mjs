@@ -92,6 +92,10 @@ export const genericSimulator = (destination) => { const m = /^platform=(\w+ Sim
 async function settle(ctx, { maxMs = 6 * 60_000, perCore = 4 } = {}) {
   const t0 = Date.now(), limit = cpus().length * perCore;
   while (loadavg()[0] > limit && Date.now() - t0 < maxMs) await sleep(10_000);
+  if (loadavg()[0] > limit) {
+    const top = spawnSync('ps', ['-Aro', '%cpu,etime,comm'], { encoding: 'utf8' }).stdout?.split('\n').slice(0, 25).map((l) => l.slice(0, 200)).join('\n');
+    ctx.log?.(`still busy; what is running:\n${top}`);
+  }
   ctx.log?.(`load ${loadavg()[0].toFixed(1)} after waiting ${Math.round((Date.now() - t0) / 1000)}s for the simulator to settle`);
 }
 
