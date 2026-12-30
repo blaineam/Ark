@@ -128,7 +128,7 @@ public enum SuiteShowcaseCopy {
         case .monthly: return text("eachMonth")
         case .yearly:
             let monthly = offers.first { o in if case .monthly = o.term { o.bundle == offer.bundle } else { false } }
-            if let m = monthly, let s = suiteSavingsPercent(monthly: m.price, yearly: offer.price) { return text("save", s) }
+            if let m = monthly, let s = percentLess(offer.price, than: m.price * 12) { return text("save", s) }
             return text("eachYear")
         case .once: return offer.name == text("lifetime") ? text("payOnce") : text("oneTime")
         case .consumable: return text("oneTime")
@@ -142,7 +142,15 @@ public enum SuiteShowcaseCopy {
             offers.first { o in if case .yearly = o.term { o.bundle == tier && !o.owned } else { false } }?.price
         }
         guard let games = yearly(.playerWon), let utilities = yearly(.suite), let all = yearly(.ultimate), all > 0, all < games + utilities else { return nil }
-        let apart = games + utilities, percent = Int(NSDecimalNumber(decimal: (apart - all) / apart * 100).doubleValue.rounded(.down))
+        return percentLess(all, than: games + utilities)
+    }
+
+    /// Rounded down, so the screen never claims more than is saved. nil below one percent.
+    static func percentLess(_ price: Decimal, than full: Decimal) -> Int? {
+        guard price > 0, price < full else { return nil }
+        var exact = (full - price) / full * 100, whole = Decimal()
+        NSDecimalRound(&whole, &exact, 0, .down)
+        let percent = NSDecimalNumber(decimal: whole).intValue
         return percent >= 1 ? percent : nil
     }
 
