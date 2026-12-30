@@ -30,6 +30,7 @@ import { withHankLease } from './lib/hanklease.mjs';
 import { startRun, finishRun, waitTurn, testedOn } from './lib/history.mjs';
 import { treeState, suiteState, carriedPasses, openCheckpoint, notePass, closeCheckpoint } from './lib/checkpoint.mjs';
 import { pull } from './lib/pull.mjs';
+import { parseShard, sharded } from './lib/split.mjs';
 import { importHistory } from './lib/import-history.mjs';
 import { askSecret } from './lib/prompt.mjs';
 
@@ -61,8 +62,13 @@ async function ask(q, def) {
 // ---- suite execution -------------------------------------------------------
 
 async function runSuite(project, suiteName, { quiet = false } = {}) {
-  const suite = project.suites[suiteName];
+  let suite = project.suites[suiteName];
   if (!suite) return { name: suiteName, ok: false, ms: 0, summary: 'no such suite', output: '' };
+  // One share of a suite that several machines run together (lib/split.mjs).
+  const part = sharded({ name: suiteName, ...suite }, SHARD);
+  if (part.skip) { if (!quiet) skip(`${suiteName}: ${part.skip}`); return { name: suiteName, ok: true, skipped: true, ms: 0, summary: part.skip, output: '' }; }
+  if (part.empty) return { name: suiteName, ok: true, ms: 0, summary: `nothing left for share ${SHARD.index} of ${SHARD.of}`, output: '', shard: part.shard };
+  if (part.shard) suite = part.suite;
   const runner = getRunner(suite.type);
   await ensureSecrets(project);
   // Warn (never fail loudly with values) when a declared secret env var is absent.
@@ -74,6 +80,7 @@ async function runSuite(project, suiteName, { quiet = false } = {}) {
   try {
     // `lease: 'web'` (or sim, emu, vm, build): hold a Hank capacity slot of that class while the suite runs
     const r = suite.lease ? await withHankLease(String(suite.lease), { log: ctx.log }, () => runner(suite, ctx)) : await runner(suite, ctx);
+    if (part.shard) Object.assign(r, { shard: part.shard, summary: `${r.summary} (share ${part.shard.index} of ${part.shard.of})` });
     if (!quiet) (r.skipped ? skip : r.ok ? ok : err)(`${suiteName}: ${r.summary}`);
     return r;
   } catch (e) {
@@ -89,7 +96,7 @@ async function runMany(project, names, { quiet = false, banner = true, kind = 'r
   // An interrupted run picks up where it stopped (lib/checkpoint.mjs). CI starts clean every time.
   const state = kind === 'ci' ? null : treeState(project.root);
   const { os, osBuild, xcode } = state ? testedOn(null) : {};
-  const suiteKey = (n) => suiteState(project.suites[n], [os, osBuild, xcode].join(' '));
+  const suiteKey = (n) => suiteState(project.suites[n], [os, osBuild, xcode, SHARD ? `${SHARD.index}/${SHARD.of}` : ''].join(' '));
   const fresh = flags.has('--fresh') || process.env.SOREN_FRESH === '1';
   const carried = Object.fromEntries(Object.entries(carriedPasses(project.name, state, { resume: flags.has('--resume'), fresh }))
     .filter(([n, s]) => project.suites[n] && s.suite === suiteKey(n)));
@@ -371,7 +378,7 @@ function usage() {
   ${c.plume('import-history')}             rebuild ~/.soren run history from transcripts, logs, ci snapshots and Xcode results
   ${c.plume('init')} <project>             scaffold a starter soren.config.mjs
 
-  ${c.dim('flags:')}  --quiet (suppress child output)   --junit <path> (ci)   --fresh (carry nothing over)   --resume (also carry a red run's passes)
+  ${c.dim('flags:')}  --quiet (suppress child output)   --junit <path> (ci)   --shard K/N (one share of the suites that can be split)   --fresh (carry nothing over)   --resume (also carry a red run's passes)
 
   ${c.dim('config lives WITH each project: <Apps>/<Project>/soren.config.mjs (or _shared/soren/projects/<name>.config.mjs).')}
   ${c.dim('suite types: ' + Object.keys(RUNNERS).join(', ') + ' — see _shared/soren/docs/config.md')}
@@ -383,13 +390,15 @@ const [cmd, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((x) => x.startsWith('--')));
 const valOf = (flag) => { const i = rest.indexOf(flag); return i >= 0 ? rest[i + 1] : undefined; };
 // Flags that take a value — their following token is NOT a positional suite name.
-const VALUE_FLAGS = new Set(['--junit']);
+const VALUE_FLAGS = new Set(['--junit', '--shard']);
 const consumed = new Set();
 rest.forEach((x, i) => { if (VALUE_FLAGS.has(x)) consumed.add(i + 1); });
 const pos = rest.filter((x, i) => !x.startsWith('--') && !consumed.has(i));
 const quiet = flags.has('--quiet');
+let SHARD = null;
 
 try {
+  SHARD = parseShard(valOf('--shard') ?? process.env.SOREN_SHARD);
   switch (cmd) {
     case 'setup': await cmdSetup(pos[0]); break;
     case 'doctor': await cmdDoctor(pos[0]); break;

@@ -76,6 +76,7 @@ export function toJson(project, results, { tested = {}, mask = (s) => s } = {}) 
     suites: results.map((r) => ({ name: r.name, ok: r.ok, skipped: !!r.skipped, ms: r.ms || 0, summary: r.summary || '',
       ...(project.suites?.[r.name]?.destination ? { destination: project.suites[r.name].destination } : {}),
       ...(r.coverage ? { coverage: r.coverage } : {}),
+      ...(r.shard ? { shard: r.shard } : {}),
       ...(r.ok || r.skipped || !r.output ? {} : { tail: mask(String(r.output)).slice(-2000) }) })),
   };
 }
