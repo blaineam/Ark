@@ -77,8 +77,11 @@ public struct SuiteShowcaseView: View {
 
     /// Phones, and narrow windows: the page scrolls behind the buy panel.
     private func tall(_ h: CGFloat, top: CGFloat) -> some View {
-        page(hero: min(470, max(roomy ? 200 : 260, h * (roomy ? 0.3 : h < 700 ? 0.42 : 0.5))) + top, top: top, side: 20, bundles: true, inline: roomy)
-            .safeAreaInset(edge: .bottom, spacing: 0) { panel(short: roomy) }
+        // Large text, or fairly large text on a small phone: the panel would cover the page, so most of it moves into the page.
+        let short = roomy || (h < 700 && typeSize >= .xxLarge)
+        let share: CGFloat = short ? 0.3 : h < 700 ? 0.42 : 0.5
+        return page(hero: min(470, max(short ? 200 : 260, h * share)) + top, top: top, side: 20, bundles: true, inline: short)
+            .safeAreaInset(edge: .bottom, spacing: 0) { panel(short: short) }
             .overlay(alignment: .topTrailing) { closeButton.padding(.trailing, 14).padding(.top, 8) }
     }
 
@@ -476,29 +479,37 @@ public struct SuiteShowcaseView: View {
 
     private var links: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) { linkItems(spread: true) }
-            VStack(spacing: 0) { linkItems(spread: false) }
+            HStack(spacing: 0) { restoreLink; Spacer(minLength: 0); redeemLink; legalLinks }
+            VStack(spacing: 0) {
+                HStack(spacing: 0) { restoreLink; redeemLink }
+                HStack(spacing: 0) { termsLink; privacyLink }
+            }
+            VStack(spacing: 0) { restoreLink; redeemLink; termsLink; privacyLink }
         }
         .font(words(.caption, .medium)).foregroundStyle(ink).tint(ink).buttonStyle(.plain)
     }
 
-    @ViewBuilder private func linkItems(spread: Bool) -> some View {
-        Button { Task { await store.restore(); settle() } } label: { linkLabel("restore", spread) }.disabled(store.busy)
+    private var restoreLink: some View {
+        Button { Task { await store.restore(); settle() } } label: { linkLabel("restore") }.disabled(store.busy)
             .accessibilityLabel(SuiteShowcaseCopy.text("restoreLong")).accessibilityIdentifier("SuiteShowcaseRestore")
+    }
+    @ViewBuilder private var redeemLink: some View {
         #if canImport(StoreKit) && (os(iOS) || os(macOS) || os(visionOS))
         if SuiteOfferCode.isSupported {
-            if spread { Spacer(minLength: 0) }
-            Button { Task { await SuiteOfferCode.present() } } label: { linkLabel("redeem", spread) }.accessibilityIdentifier("SuiteRedeemOfferCode")
+            Button { Task { await SuiteOfferCode.present() } } label: { linkLabel("redeem") }.accessibilityIdentifier("SuiteRedeemOfferCode")
         }
         #endif
-        if spread { Spacer(minLength: 0) }
-        Link(destination: content.termsURL) { linkLabel("terms", spread) }.accessibilityLabel(SuiteShowcaseCopy.text("termsLong")).accessibilityIdentifier("SuiteShowcaseTerms")
-        if spread { Spacer(minLength: 0) }
-        Link(destination: content.privacyURL) { linkLabel("privacy", spread) }.accessibilityLabel(SuiteShowcaseCopy.text("privacyLong")).accessibilityIdentifier("SuiteShowcasePrivacy")
+    }
+    @ViewBuilder private var legalLinks: some View { Spacer(minLength: 0); termsLink; Spacer(minLength: 0); privacyLink }
+    private var termsLink: some View {
+        Link(destination: content.termsURL) { linkLabel("terms") }.accessibilityLabel(SuiteShowcaseCopy.text("termsLong")).accessibilityIdentifier("SuiteShowcaseTerms")
+    }
+    private var privacyLink: some View {
+        Link(destination: content.privacyURL) { linkLabel("privacy") }.accessibilityLabel(SuiteShowcaseCopy.text("privacyLong")).accessibilityIdentifier("SuiteShowcasePrivacy")
     }
     /// The whole space around the word can be tapped, not only its letters.
-    private func linkLabel(_ key: String, _ spread: Bool) -> some View {
-        Text(SuiteShowcaseCopy.text(key)).lineLimit(1).padding(.horizontal, spread ? 9 : 24).frame(minHeight: spread ? 36 : 44).contentShape(Rectangle())
+    private func linkLabel(_ key: String) -> some View {
+        Text(SuiteShowcaseCopy.text(key)).lineLimit(1).padding(.horizontal, 9).frame(minHeight: 36).contentShape(Rectangle())
     }
 
     @ViewBuilder private var freeNote: some View {
