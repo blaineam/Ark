@@ -84,7 +84,7 @@ public struct SuiteShowcaseContent {
 }
 
 /// The app's colors. One theme for an app that is always dark (or light), or one for each appearance.
-public struct SuiteShowcaseStyle {
+public struct SuiteShowcaseStyle: Sendable {
     public var light: SuiteTheme, dark: SuiteTheme
     /// A font the app already uses for titles, by its PostScript name. nil uses the theme's `titleDesign`.
     public var titleFontName: String?
