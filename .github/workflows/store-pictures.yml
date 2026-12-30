@@ -12,6 +12,9 @@ on:
       version: { type: string, default: '', description: '1.2.3, without rc: an rc and its release share one set. Empty: from the tag' }
       legs: { type: string, default: '["iphone ipad"]', description: 'JSON list, one Mac job each; a job takes its devices in turn' }
       locales: { type: string, default: big8, description: 'Languages besides the base one' }
+      before-capture: { type: string, default: '', description: 'Shell line for the Mac, in the app''s folder, before its capture script (xcodegen, demo files)' }
+      before-frame: { type: string, default: '', description: 'Shell line for Linux, in the app''s folder, before framing' }
+      frame-with: { type: string, default: '', description: 'The app''s own renderer in place of Monkr designs: a shell line that writes $FRAMED/<locale>/<device>/*.png' }
       build-artifact: { type: string, default: '', description: 'Artifact of this run with a finished simulator build (Build/Products as .tgz)' }
       runner: { type: string, default: xcode-27 }
       timeout: { type: number, default: 150 }
@@ -81,6 +84,7 @@ jobs:
           APP: ${{ inputs.app }}${{ inputs.nested && format('/{0}', inputs.app) || '' }}
           DIR: ${{ inputs.dir }}
           LEGS: ${{ matrix.leg }}
+          BEFORE: ${{ inputs.before-capture }}
           CAP_LOCALES: ${{ inputs.locales }}
           BUILT: ${{ inputs.build-artifact }}
           SHOTS_LOG: ${{ runner.temp }}/xcodebuild.log
@@ -90,6 +94,7 @@ jobs:
             mkdir -p "$RUNNER_TEMP/dd"; tar -xzf "$RUNNER_TEMP"/build/*.tgz -C "$RUNNER_TEMP/dd"
             p="$(find "$RUNNER_TEMP/dd" -type d -path '*Build/Products' | head -1)"; export SHOTS_PREBUILT="${p%/Build/Products}"
           fi
+          [ -z "$BEFORE" ] || (cd "apps/$APP/$DIR" && bash -euo pipefail -c "$BEFORE")
           # shellcheck disable=SC2086
           apps/_shared/screenshots/ci/capture.sh "apps/$APP/$DIR" $LEGS
       - if: ${{ inputs.art && contains(matrix.leg, 'iphone') }}
@@ -154,6 +159,9 @@ jobs:
           MONKR_DIR: ${{ github.workspace }}/monkr
           APP: apps/${{ inputs.app }}/${{ inputs.dir }}
           EMBEDDED: ${{ inputs.embedded }}
+          BEFORE: ${{ inputs.before-frame }}
+          FRAME_WITH: ${{ inputs.frame-with }}
+          FRAMED: ${{ github.workspace }}/framed
           VERSION: ${{ needs.plan.outputs.version }}
           SOURCE: ${{ github.sha }}
         run: |
@@ -163,7 +171,11 @@ jobs:
             # Only this run's captures count, not older ones kept in the repository.
             for k in raw/*/; do k="$(basename "$k")"; rm -rf "${APP:?}/$shots/$k"; mkdir -p "$APP/$shots"; cp -R "raw/$k" "$APP/$shots/$k"; done
           fi
-          time node apps/_shared/screenshots/ci/frame.mjs "$APP" pictures --jobs 4 --py "$RUNNER_TEMP/py/bin/python" $([ "$EMBEDDED" = true ] && echo --embedded)
+          export PATH="$RUNNER_TEMP/py/bin:$PATH"; more=()
+          [ -z "$BEFORE" ] || (cd "$APP" && bash -euo pipefail -c "$BEFORE")
+          [ "$EMBEDDED" != true ] || more=(--embedded)
+          [ -z "$FRAME_WITH" ] || { mkdir -p "$FRAMED"; (cd "$APP" && bash -euo pipefail -c "$FRAME_WITH"); more=(--framed "$FRAMED"); }
+          time node apps/_shared/screenshots/ci/frame.mjs "$APP" pictures --jobs 4 "${more[@]}"
       - name: What is on sale now
         env:
           APP: apps/${{ inputs.app }}/${{ inputs.dir }}

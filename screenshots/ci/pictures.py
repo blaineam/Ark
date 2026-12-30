@@ -36,7 +36,7 @@ def opaque(root):
             im = im.convert("RGBA")
             if im.getextrema()[3][0] < 255:
                 return p
-            im.convert("RGB").save(p, compress_level=9)
+            im.convert("RGB").save(p, compress_level=6)
     with ThreadPoolExecutor(4) as ex:
         bad = [p for p in ex.map(one, [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs if f.endswith(".png")]) if p]
     if bad:
