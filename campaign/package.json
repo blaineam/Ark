@@ -1,0 +1,9 @@
+{
+  "name": "campaign",
+  "private": true,
+  "type": "module",
+  "description": "A release's social posts, made from its changelog and its real screens",
+  "bin": { "campaign": "./campaign.mjs" },
+  "scripts": { "test": "node --test \"test/*.test.mjs\"" },
+  "engines": { "node": ">=22" }
+}

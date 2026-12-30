@@ -39,3 +39,5 @@ jobs:
           node-version: 24
       - run: node test-ai.mjs
         working-directory: rocket
+      - run: npm test
+        working-directory: campaign
