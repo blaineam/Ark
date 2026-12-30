@@ -33,11 +33,12 @@ Keep it private: it holds what you are about to say. `campaign` reads:
 | Key | What |
 |---|---|
 | `app`, `slug` | the name, and the short name used in files |
-| `platforms` | `{ "windows": { "store": "github", "repo": "you/app", "asset": "x64.*\\.msix$" }, "ios": { "store": "apple", "id": "123" } }` |
+| `platforms` | `{ "windows": { "store": "github", "id": "you/app", "files": ["windows"] }, "ios": { "store": "apple", "id": "123456789" } }`, as in Shoutfetti (`apple`, `play`, `microsoft`, `github`, `manual`); `minimum` when a platform counts from another version |
 | `networks`, `links`, `never` | where it posts, what it may link to, and patterns it may never say, each with a reason |
-| `cadence` | `{ "posts": 4, "gapHours": 24, "hour": 9, "timeZone": "America/Los_Angeles" }` |
+| `cadence` | `{ "posts": 4, "gapHours": 24, "hours": [9], "timeZone": "America/Los_Angeles" }` |
 | `look` | `font` (from Google Fonts), `ink`, `text`, `accent`, `glow`, `background` (CSS gradient), `music` (a Tom style) |
 | `end` | the last card: `title`, `line`, `small`, `link` |
+| `accounts`, `madeForKids` | which account a network uses when there are several, and the answer YouTube asks for |
 | `audience`, `voice` | read by whoever drafts the words |
 
 A campaign lists `clips` (scenes of `look`, `lines`, `shots`) and `posts` (`platforms`, `networks`, `afterDays`, `clip`,

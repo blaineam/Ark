@@ -26,9 +26,10 @@ export async function push(dir, env = process.env, fetcher = fetch) {
     if (network === 'pinterest') return [ids[m.feed.stills[0]]];
     return [ids[(['instagram', 'youtube', 'tiktok'].includes(network) ? m.tall ?? m.feed : m.feed).file]];
   };
+  const c = campaign.cadence ?? {};
   const answer = await call('POST', '/api/social/releases', JSON.stringify({
-    app: campaign.app, version: campaign.version, gates: campaign.gates, gapHours: campaign.cadence?.gapHours ?? 20, hour: campaign.cadence?.hour ?? 9, timeZone: campaign.cadence?.timeZone ?? 'America/Los_Angeles',
-    posts: campaign.posts.map((p) => ({ key: p.id, name: p.name ?? p.id, platforms: p.platforms, afterDays: p.afterDays, youTubeTitle: p.youtubeTitle ?? '', parts: p.networks.map((n) => ({ network: n, text: p.texts?.[n] ?? p.text, media: media(p, n) })) })),
+    app: campaign.app, version: campaign.version, gates: campaign.gates, gapHours: c.gapHours ?? 24, hours: c.hours ?? [9], timeZone: c.timeZone ?? 'America/Los_Angeles',
+    posts: campaign.posts.map((p) => ({ key: p.id, name: p.name ?? p.id, platforms: p.platforms, afterDays: p.afterDays, youTubeTitle: p.youtubeTitle ?? '', madeForKids: campaign.madeForKids ?? null, parts: p.networks.map((n) => ({ network: n, text: p.texts?.[n] ?? p.text, media: media(p, n), ...(campaign.accounts?.[n] ? { account: campaign.accounts[n] } : {}) })) })),
   }), { 'content-type': 'application/json' });
   console.log(`✓ In Shoutfetti as release ${answer.id}, waiting for a yes: ${url}/#/social/releases`);
   for (const note of answer.notes ?? []) console.log(`  ${note}`);
