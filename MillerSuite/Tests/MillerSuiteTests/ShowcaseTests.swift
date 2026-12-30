@@ -159,13 +159,26 @@ struct ShowcaseCopyTests {
         #expect(!SuiteShowcaseCopy.detail(own[1], among: [other, own[1]]).contains("Save"))
     }
 
+    /// Invented prices. The line is worked out from the App Store's, and left out whenever it could not be true.
+    @Test func ultimateSaysWhatItSavesOnlyWhenBothSmallerPlansAreSoldHere() {
+        let year = SuiteShowcaseOffer.Term.yearly(trialDays: nil)
+        let games = offer("g", 100, year, bundle: .playerWon), utilities = offer("u", 80, year, bundle: .suite), all = offer("a", 150, year, bundle: .ultimate)
+        #expect(SuiteShowcaseCopy.savedTogether([games, utilities, all]) == 16, "rounded down, never up")
+        #expect(SuiteShowcaseCopy.savedTogether([utilities, all]) == nil)
+        #expect(SuiteShowcaseCopy.savedTogether([games, utilities]) == nil)
+        #expect(SuiteShowcaseCopy.savedTogether([games, utilities, offer("a", 180, year, bundle: .ultimate)]) == nil, "the same price is no saving")
+        #expect(SuiteShowcaseCopy.savedTogether([offer("g", 100, year, owned: true, bundle: .playerWon), utilities, all]) == nil)
+        #expect(SuiteShowcaseCopy.savedTogether([offer("g", 9, .monthly(trialDays: nil), bundle: .playerWon), utilities, all]) == nil)
+        #expect(SuiteShowcaseCopy.text("apart", "One", "Two", 16).contains("16%"))
+    }
+
     @Test func everyLineIsInEveryLanguage() throws {
         for loc in ["en", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "zh-Hans"] {
             let path = try #require(Bundle.module.path(forResource: loc, ofType: "lproj"), "missing \(loc).lproj")
             let table = try #require(NSDictionary(contentsOfFile: path + "/Localizable.strings") as? [String: String])
             for (key, english) in SuiteShowcaseCopy.keys {
                 let value = try #require(table["suite.showcase.\(key)"], "\(loc) lacks \(key)")
-                for mark in ["%1$@", "%2$@", "%lld", "%@"] { #expect(english.contains(mark) == value.contains(mark), "\(loc) \(key): \(mark)") }
+                for mark in ["%1$@", "%2$@", "%3$lld", "%lld", "%@"] { #expect(english.contains(mark) == value.contains(mark), "\(loc) \(key): \(mark)") }
             }
         }
     }

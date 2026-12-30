@@ -113,6 +113,7 @@ public enum SuiteShowcaseCopy {
         "once": "One payment, no subscription.", "consumable": "One payment for one use. It doesn’t renew.",
         "seePlans": "See plans", "back": "Back to %@", "yours": "Yours", "allYours": "Everything here is yours. Thank you.",
         "choose": "Choose what you’d like", "more": "Or unlock more with one plan",
+        "apart": "%3$lld%% less a year than %1$@ and %2$@ bought apart",
     ]
     static func text(_ key: String) -> String {
         NSLocalizedString("suite.showcase.\(key)", bundle: .module, value: keys[key] ?? key, comment: "")
@@ -132,6 +133,17 @@ public enum SuiteShowcaseCopy {
         case .once: return offer.name == text("lifetime") ? text("payOnce") : text("oneTime")
         case .consumable: return text("oneTime")
         }
+    }
+
+    /// What the widest bundle saves a year against the two narrower ones bought apart, from the App Store's own yearly prices. nil unless all
+    /// three yearly plans are for sale here and it really is less, so an app that sells one of the two never claims it.
+    public static func savedTogether(_ offers: [SuiteShowcaseOffer]) -> Int? {
+        func yearly(_ tier: SuiteTier) -> Decimal? {
+            offers.first { o in if case .yearly = o.term { o.bundle == tier && !o.owned } else { false } }?.price
+        }
+        guard let games = yearly(.playerWon), let utilities = yearly(.suite), let all = yearly(.ultimate), all > 0, all < games + utilities else { return nil }
+        let apart = games + utilities, percent = Int(NSDecimalNumber(decimal: (apart - all) / apart * 100).doubleValue.rounded(.down))
+        return percent >= 1 ? percent : nil
     }
 
     public static func button(_ offer: SuiteShowcaseOffer) -> String {
