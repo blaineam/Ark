@@ -58,5 +58,7 @@ test('mistakes in the file stop the run', () => {
   assert.throws(bad((a) => { a.changes[1].jobs = ['e2e/watch']; }), /no job e2e\/watch/);
   assert.throws(bad((a) => { a.uint = []; }), /unknown key "uint"/);
   assert.throws(bad((a) => { a.siblings = [{ repo: 'o/r', ref: 'main', path: 'R' }]; }), /full commit/);
+  assert.throws(bad((a) => { a.siblings = [{ repo: 'o/r', ref: 'a'.repeat(40), path: '../R' }]; }), /plain folder/);
+  parsePipeline({ ...app(), siblings: [{ repo: 'o/r', ref: 'a'.repeat(40), path: '_shared/Kit', from: 'Kit' }] });
   assert.throws(() => plan(p, { scope: 'some' }), /scope is one of/);
 });

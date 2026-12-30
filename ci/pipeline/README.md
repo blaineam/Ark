@@ -37,6 +37,7 @@ the one before it is done, and a failed stage stops the later ones. Inside a sta
 - **`changes`**: which tests a file touches. The first rule that names a file counts. A file no rule names runs everything,
   so list only what is safe to list.
 - **`siblings`**: public repositories the app needs beside it: `{ "repo": "o/r", "ref": "<full commit>", "path": "R" }`.
+  With `"from": "Folder"` only that folder of it: `{ "repo": "blaineam/ark", "ref": "…", "path": "_shared/MillerSuite", "from": "MillerSuite" }`.
 - **`simulators`**: simulators the suites call by a name of their own: `{ "os": "iOS", "type": "com.apple.…", "name": "…" }`.
 - **`xcodegen`**: `true` installs it.
 

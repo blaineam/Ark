@@ -7,7 +7,7 @@ inputs:
   name: { required: true, description: 'Name of the results, like unit-iphone' }
   build: { default: '', description: 'Take over what the build stage made under this name' }
   make-build: { default: '', description: 'Compile only, and hand the result over under this name' }
-  siblings: { default: '[]', description: 'JSON: [{ repo, ref, path }], public repositories checked out beside the app' }
+  siblings: { default: '[]', description: 'JSON: [{ repo, ref, path, from }], public repositories checked out beside the app' }
   simulators: { default: '[]', description: 'JSON: [{ name, type, os }], simulators the suites name themselves' }
   xcodegen: { default: 'false', description: Install XcodeGen }
 runs:
@@ -25,8 +25,10 @@ runs:
           echo "SOREN_NO_REMOTE=1"; echo "SOREN_NO_HANK=1"; echo "SOREN_VM=0"; echo "SOREN_ADHOC_SIGN=1"; echo "SOREN_BUILD_FIRST=1"
           echo "SIGN_ADHOC=1"; echo "GATE_IN_GUEST=github"
         } >> "$GITHUB_ENV"
-        jq -r '.[] | [.repo, .ref, .path] | @tsv' <<<"$SIBLINGS" | while IFS=$'\t' read -r repo ref path; do
-          git init -q "$path"; git -C "$path" fetch -q --depth 1 "https://github.com/$repo" "$ref"; git -C "$path" checkout -q FETCH_HEAD
+        jq -r '.[] | [.repo, .ref, .path, .from // "."] | @tsv' <<<"$SIBLINGS" | while IFS=$'\t' read -r repo ref path from; do
+          src="$(mktemp -d)"; git init -q "$src"
+          git -C "$src" fetch -q --depth 1 "https://github.com/$repo" "$ref"; git -C "$src" checkout -q FETCH_HEAD
+          mkdir -p "$(dirname "$path")"; rm -rf "./$path"; mv "$src/$from" "$path"
         done
         if [ "$(uname)" != Darwin ]; then echo "$PWD/_shared/ci/pipeline/bin" >> "$GITHUB_PATH"; exit 0; fi
         sudo mdutil -a -i off >/dev/null || true

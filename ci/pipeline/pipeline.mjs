@@ -40,7 +40,7 @@ export function parsePipeline(raw) {
     if (!Array.isArray(c?.paths) || !Array.isArray(c?.jobs)) { wrong.push('each of "changes" needs "paths" and "jobs"'); continue; }
     for (const j of c.jobs) if (!all.has(j) && ![...all].some((a) => j.endsWith('/*') && a.startsWith(j.slice(0, -1)))) wrong.push(`changes: no job ${j}`);
   }
-  for (const s of p.siblings || []) if (!/^[\w.-]+\/[\w.-]+$/.test(s?.repo || '') || !/^[0-9a-f]{40}$/.test(s?.ref || '') || !/^[\w.-]+$/.test(s?.path || '')) wrong.push('a sibling needs "repo", a full commit as "ref", and a folder name as "path"');
+  for (const s of p.siblings || []) if (!/^[\w.-]+\/[\w.-]+$/.test(s?.repo || '') || !/^[0-9a-f]{40}$/.test(s?.ref || '') || ![s?.path || '', s?.from || 'all'].every((d) => /^\w[\w.-]*(\/\w[\w.-]*)*$/.test(d))) wrong.push('a sibling needs "repo", a full commit as "ref", and a plain folder as "path" (and "from")');
   if (wrong.length) throw new Error(`pipeline.json: ${wrong.join('; ')}`);
   return p;
 }
