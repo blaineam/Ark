@@ -14,7 +14,7 @@ on:
       legs: { type: string, default: '["iphone ipad"]', description: 'JSON list, one Mac job each; a job takes its devices in turn' }
       locales: { type: string, default: big8, description: 'Languages besides the base one' }
       before-capture: { type: string, default: '', description: 'Shell line for the Mac, in the app''s folder, before its capture script (xcodegen, demo files)' }
-      before-frame: { type: string, default: '', description: 'Shell line for Linux, in the app''s folder, before framing' }
+      before-frame: { type: string, default: '', description: 'Shell line in the app''s folder, before framing' }
       frame-with: { type: string, default: '', description: 'The app''s own renderer in place of Monkr designs: a shell line that writes $FRAMED/<locale>/<device>/*.png' }
       keep-base: { type: boolean, default: false, description: 'Take only the other languages; the base ones are the captures kept in the repository (licensed text CI may not hold)' }
       frame-on-mac: { type: boolean, default: false, description: 'Frame in the screenshot job: for designs whose captions use Apple''s fonts' }
@@ -125,6 +125,8 @@ jobs:
           MONKR_DIR: ${{ github.workspace }}/monkr
           BEFORE: ${{ inputs.before-frame }}
           EMBEDDED: ${{ inputs.embedded }}
+          FRAME_WITH: ${{ inputs.frame-with }}
+          FRAMED: ${{ runner.temp }}/own-frames
         run: |
           (cd monkr && npm run build >/dev/null)
           venv="${TMPDIR:-/tmp}/shots-venv"
@@ -132,6 +134,7 @@ jobs:
           export PATH="$venv/bin:$PATH"
           [ -z "$BEFORE" ] || (cd "$APP" && bash -euo pipefail -c "$BEFORE")
           more=(); [ "$EMBEDDED" != true ] || more=(--embedded)
+          [ -z "$FRAME_WITH" ] || { mkdir -p "$FRAMED"; (cd "$APP" && bash -euo pipefail -c "$FRAME_WITH"); more=(--framed "$FRAMED"); }
           time node apps/_shared/screenshots/ci/frame.mjs "$APP" "$RUNNER_TEMP/framed" --jobs 3 ${more[@]+"${more[@]}"}
       - name: Pack
         if: ${{ always() && !inputs.embedded }}
@@ -188,8 +191,8 @@ jobs:
           MONKR_DIR: ${{ github.workspace }}/monkr
           APP: apps/${{ inputs.app }}/${{ inputs.dir }}
           EMBEDDED: ${{ inputs.embedded }}
-          BEFORE: ${{ inputs.before-frame }}
-          FRAME_WITH: ${{ inputs.frame-with }}
+          BEFORE: ${{ !inputs.frame-on-mac && inputs.before-frame || '' }}
+          FRAME_WITH: ${{ !inputs.frame-on-mac && inputs.frame-with || '' }}
           FRAMED: ${{ github.workspace }}/framed
           VERSION: ${{ needs.plan.outputs.version }}
           SOURCE: ${{ inputs.ref || github.sha }}
