@@ -51,11 +51,16 @@ public final class SuiteCombinedShowcaseStore: SuiteShowcaseStore {
 @MainActor @Observable
 public final class SuiteModelShowcaseStore: SuiteShowcaseStore {
     private let model: SuitePaywallModel
+    private let names: [String: String], details: [String: String]
     private let owns: @MainActor (_ productID: String, _ tier: SuiteTier?) -> Bool
 
-    /// `owns` says what is already unlocked. The default sells everything the App Store returns.
-    public init(model: SuitePaywallModel, owns: @escaping @MainActor (_ productID: String, _ tier: SuiteTier?) -> Bool = { _, _ in false }) {
-        self.model = model; self.owns = owns
+    /// - Parameters:
+    ///   - names: what the app calls its own products, by product id ("Example Pro"). The rest are Monthly, Yearly and Lifetime.
+    ///   - details: the small line for the app's own products, by product id ("One time").
+    ///   - owns: what is already unlocked. The default sells everything the App Store returns.
+    public init(model: SuitePaywallModel, names: [String: String] = [:], details: [String: String] = [:],
+                owns: @escaping @MainActor (_ productID: String, _ tier: SuiteTier?) -> Bool = { _, _ in false }) {
+        self.model = model; self.names = names; self.details = details; self.owns = owns
     }
 
     public var offers: [SuiteShowcaseOffer] {
@@ -66,7 +71,7 @@ public final class SuiteModelShowcaseStore: SuiteShowcaseStore {
             case .lifetime: .once
             }
             let name = switch p.kind { case .monthly: "monthly"; case .yearly: "yearly"; case .lifetime: "lifetime" }
-            return SuiteShowcaseOffer(id: p.id, name: SuiteShowcaseCopy.text(name), displayPrice: p.displayPrice, price: p.price, term: term,
+            return SuiteShowcaseOffer(id: p.id, name: names[p.id] ?? SuiteShowcaseCopy.text(name), detail: details[p.id], displayPrice: p.displayPrice, price: p.price, term: term,
                                       owned: owns(p.id, p.tier), bundle: p.tier)
         }
     }
