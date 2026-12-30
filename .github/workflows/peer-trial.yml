@@ -24,13 +24,14 @@ jobs:
           sdkmanager --install emulator platform-tools "$IMG" >/dev/null
           echo no | avdmanager create avd --force -n haven_phone -k "$IMG" -d pixel_7 >/dev/null
           nohup "$ANDROID_HOME/emulator/emulator" -avd haven_phone -port 5584 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 300 adb -s emulator-5584 wait-for-device
+          for _ in $(seq 1 60); do adb devices | grep -q "^emulator-5584.*device" && break; sleep 3; done
+          adb devices; tail -15 "$RUNNER_TEMP/emulator.log"
           for _ in $(seq 1 150); do [ "$(adb -s emulator-5584 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
           time adb -s emulator-5584 shell getprop sys.boot_completed
           adb kill-server; touch "$RUNNER_TEMP/ready"
       - run: '"$PEER" hold phone'
       - if: always()
-        run: d="$RUNNER_TEMP/peer-phone"; sed -E 's/[a-z0-9-]+\.trycloudflare\.com/<host>/g' "$d/tunnel.log" | tail -20; tail -20 "$d/sshd.log" "$d/connect.log"
+        run: '"$PEER" log phone; tail -40 "$RUNNER_TEMP/emulator.log"'
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 40

@@ -3,6 +3,7 @@
 #   peer.sh prepare | connect          the action's own steps
 #   peer.sh hold <name>                open side: keep the job (and its devices) alive until the other side is done
 #   peer.sh done <name>                join side: let the open side finish
+#   peer.sh log <name>                 either side: what the link did
 #   peer.sh ssh <name> <command…>      join side: run a command on the open side
 set -euo pipefail
 cmd="${1:?}"; name="${PEER_NAME:-${2:-}}"
@@ -74,6 +75,9 @@ CONF
   fi
   id -un > "$dir/public/user"; echo "$dir" > "$dir/public/dir"
   cp "$dir/key.pub" "$dir/public/key.pub" ;;
+log)
+  # What the link did, without the address.
+  for f in tunnel.log sshd.log connect.log link.log; do [[ -f "$dir/$f" ]] && { echo "== $f"; tail -n 25 "$dir/$f" | sed -E 's/[a-z0-9-]+\.trycloudflare\.com/<host>/g'; }; done; true ;;
 connect)
   if [[ "$PEER_ROLE" == open ]]; then
     # In the background: this job goes on preparing its devices while the other one is still waiting for a machine.
@@ -88,7 +92,14 @@ connect)
       echo "  User $(cat "$dir/open/user")"; echo "  IdentityFile $dir/key"; echo "  IdentitiesOnly yes"; echo "  BatchMode yes"
       echo "  ServerAliveInterval 10"; echo "  ServerAliveCountMax 6"; echo "  ConnectTimeout 30"; echo "  LogLevel ERROR"
       echo "  ProxyCommand $dir/cloudflared access ssh --hostname $host"; } > "$dir/ssh.conf"
-    for i in $(seq 1 40); do ssh -F "$dir/ssh.conf" peer true 2>"$dir/ssh.err" && break; [[ $i == 40 ]] && { cat "$dir/ssh.err"; exit 1; }; sleep 5; done
+    # The name is a minute old. A resolver asked too early remembers "no such host" for long, so ask one that wasn't, and pin it.
+    for _ in $(seq 1 60); do
+      ip="$(curl -fsS --max-time 10 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$host&type=A" 2>/dev/null | jq -r '[.Answer[]? | select(.type == 1) | .data][0] // empty' || true)"
+      [[ -n "$ip" ]] && break; sleep 3
+    done
+    [[ "${ip:-}" =~ ^[0-9.]+$ ]] || { say "the door's name never appeared"; exit 1; }
+    echo "$ip $host" | sudo tee -a /etc/hosts >/dev/null
+    for i in $(seq 1 24); do ssh -F "$dir/ssh.conf" peer true 2>"$dir/ssh.err" && break; [[ $i == 24 ]] && { cat "$dir/ssh.err"; exit 1; }; sleep 5; done
     args=(); for p in $PEER_PORTS; do args+=(-L "127.0.0.1:${p%%:*}:127.0.0.1:${p##*:}"); done
     for p in $PEER_BACK; do args+=(-R "127.0.0.1:${p##*:}:127.0.0.1:${p%%:*}"); done
     if ((${#args[@]})); then
