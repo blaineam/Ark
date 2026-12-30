@@ -40,6 +40,7 @@ Every suite is `{ type, ... }`. These apply to all types:
 | `secrets` / `envFrom` | string[] | Credential **env-var NAMES** the suite needs. Names only — values come from the environment, then the 0600 credentials file (only declared names are loaded), then (macOS) a login-keychain generic password whose service is the name — and are masked from all output. |
 | `env` | object | Extra environment for the child process (non-secret; use `secrets` for creds). |
 | `cwd` | string | Working dir, relative to `root` (type-dependent default). |
+| `split` | object | How to share the suite out over several machines (`--shard K/N`): `env` or `arg`, `pieces` with minutes, `always`. See [devices.md](devices.md). |
 
 ## Suite types
 
