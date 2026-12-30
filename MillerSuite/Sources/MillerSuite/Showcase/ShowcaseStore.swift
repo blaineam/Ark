@@ -5,7 +5,7 @@ public enum SuiteShowcaseOutcome: Equatable, Sendable { case bought, pending, ca
 
 /// What the showcase needs from an app's store. The screen only reads offers and passes taps on; buying, verifying and unlocking stay in the store.
 @MainActor
-public protocol SuiteShowcaseStore: AnyObject, Observable {
+public protocol SuiteShowcaseStore: AnyObject, Observable, Sendable {
     /// Only what the App Store returned. Leave out a product without a price instead of guessing one.
     var offers: [SuiteShowcaseOffer] { get }
     var busy: Bool { get }
