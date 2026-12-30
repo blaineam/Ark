@@ -13,7 +13,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, rmSync } from 'node:fs';
 import { join, isAbsolute, dirname, basename, relative, resolve } from 'node:path';
-import { homedir } from 'node:os';
+import { cpus, homedir, loadavg } from 'node:os';
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { CONFIG_DIR, loadRegistry } from './config.mjs';
@@ -77,6 +77,24 @@ export function buildOnlyArgs(extraArgs = []) {
   }
   return out;
 }
+/// The rest of `buildOnlyArgs`: what the test run needs once the build exists.
+export function runOnlyArgs(extraArgs = []) {
+  const build = buildOnlyArgs(extraArgs), out = [];
+  for (const a of extraArgs) { if (build[0] === a) build.shift(); else out.push(a); }
+  const plan = extraArgs.indexOf('-testPlan');
+  return out.concat(plan >= 0 ? extraArgs.slice(plan, plan + 2) : []);
+}
+/// 'platform=watchOS Simulator,id=…' → 'generic/platform=watchOS Simulator': compile for a simulator without starting one.
+export const genericSimulator = (destination) => { const m = /^platform=(\w+ Simulator)\b/.exec(destination || ''); return m ? `generic/platform=${m[1]}` : null; };
+
+// A simulator's first start keeps a small machine busy for minutes (indexing, asset downloads): on a 3-core GitHub runner
+// the load passes 300, a build beside it takes three times as long, and UI tests time out. Wait until it is quiet.
+async function settle(ctx, { maxMs = 12 * 60_000, perCore = 2 } = {}) {
+  const t0 = Date.now(), limit = cpus().length * perCore;
+  while (loadavg()[0] > limit && Date.now() - t0 < maxMs) await sleep(10_000);
+  ctx.log?.(`load ${loadavg()[0].toFixed(1)} after waiting ${Math.round((Date.now() - t0) / 1000)}s for the simulator to settle`);
+}
+
 export function groupBuildKey(suite, ctx, { projPath, destination, dd }) {
   if (!suite.buildGroup) return null;
   return JSON.stringify([resolve(ctx.root || '.'), suite.buildGroup, projPath, suite.scheme, suite.cwd || '', destination, dd,
@@ -612,15 +630,19 @@ async function runXcodebuild(suite, ctx) {
   // else is using is never pulled out from under them. Pair it with a DEDICATED device (a destination
   // by id= for a simulator only this suite uses): the shared default devices get driven by several
   // agents' UI suites at once, and one suite's rotation or app launches then fail another's UI tests.
+  // SOREN_BUILD_FIRST=1 (small CI machines): compile with no simulator running, then start it, let it settle, and test.
+  const buildFirst = !isMac && !useVm && suite.action !== 'build' && env.SOREN_BUILD_FIRST === '1' && !!genericSimulator(destination);
   let bootedHere = null;
-  if (!isMac && !simVm) {
+  const bootSimulator = () => {
     const name = /(?:name|id)=([^,]+)/.exec(destination)?.[1];   // simctl boot takes a name OR a UDID
     if (name) {
       ctx.log?.(`booting simulator: ${name}`);
       const boot = spawnSync('xcrun', ['simctl', 'boot', name], { encoding: 'utf8', env }); // no-op if already booted / unknown
       if (boot.status === 0) bootedHere = name;
     }
-  }
+    return name;
+  };
+  if (!isMac && !simVm && !buildFirst) bootSimulator();
   const shutdownIfBootedHere = () => {
     if (!suite.shutdownSimulator || !bootedHere) return;
     ctx.log?.(`shutting down simulator this suite booted: ${bootedHere}`);
@@ -685,7 +707,27 @@ async function runXcodebuild(suite, ctx) {
   if (suite.extraArgs) args.push(...suite.extraArgs);
   ctx.log?.(`derivedDataPath: ${args[args.indexOf('-derivedDataPath') + 1]}`);
   let vmUnreachable = false, waitMs = 0;
-  let { code, out } = useVm ? { code: 0, out: '' } : await capture('xcodebuild', args, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
+  const direct = () => capture('xcodebuild', args, { cwd: abs(ctx.root, suite.cwd), env }, ctx);
+  const inTwoSteps = async () => {
+    const dd = derivedDataPath(suite, ctx);
+    const built = await capture('xcodebuild', qaVm.hostBuildArgs({ projFlag, projPath, scheme: suite.scheme, destination: genericSimulator(destination), signArgs, dd, coverage: wantCoverage, extraArgs: buildOnlyArgs(suite.extraArgs) }), { cwd: abs(ctx.root, suite.cwd), env }, ctx);
+    const xctestrun = qaVm.findXctestrun(dd, suite.scheme);
+    if (built.code !== 0 || !xctestrun) return { code: built.code || 1, out: built.out + (xctestrun ? '' : '\nno .xctestrun produced by build-for-testing\n') };
+    const dev = bootSimulator();
+    if (dev) spawnSync('xcrun', ['simctl', 'bootstatus', dev], { encoding: 'utf8', env, timeout: 600_000 });
+    await settle(ctx);
+    const own = suite.extraArgs || [];
+    const t = await capture('xcodebuild', ['test-without-building', '-xctestrun', xctestrun, '-destination', destination, ...diagArgs,
+      ...(wantCoverage ? ['-enableCodeCoverage', 'YES', '-resultBundlePath', resultBundle] : []),
+      ...(own.includes('-parallel-testing-enabled') || suite.parallelTesting ? [] : ['-parallel-testing-enabled', 'NO', '-maximum-concurrent-test-simulator-destinations', '1']),
+      // A test that hangs is named and fails after ten minutes, instead of using up the whole job in silence.
+      ...(own.includes('-test-timeouts-enabled') ? [] : ['-test-timeouts-enabled', 'YES', '-default-test-execution-time-allowance', '600']),
+      ...runOnlyArgs(own)], { cwd: abs(ctx.root, suite.cwd), env }, ctx);
+    const text = t.out.replace(/\*\* TEST EXECUTE (SUCCEEDED|FAILED) \*\*/g, '** TEST $1 **');
+    const r = qaVm.failIfNoTests(t.code, text, xcodeTestCounts(text));
+    return { code: r.code, out: built.out + r.out };
+  };
+  let { code, out } = useVm ? { code: 0, out: '' } : buildFirst ? await inTwoSteps() : await direct();
   if (useVm) {
     const dd = derivedDataPath(suite, ctx);
     const vmCfg = qaVm.resolveVmConfig(suite.vm, process.env);
@@ -716,7 +758,7 @@ async function runXcodebuild(suite, ctx) {
   // exit, operation never finished bootstrapping … crashed with signal term while preparing to run
   // tests" — seen on a freshly created simulator's first boot).
   const runnerRefused = /failed preflight checks|Failed to install or launch the test runner|operation never finished bootstrapping/.test(out);
-  if (!isMac && !useVm && action === 'test' && code !== 0 && runnerRefused) {
+  if (!isMac && !useVm && !buildFirst && action === 'test' && code !== 0 && runnerRefused) {
     const dev = /(?:name|id)=([^,]+)/.exec(destination)?.[1];
     if (dev) {
       ctx.log?.(`test runner refused to launch on ${dev} — rebooting the simulator and retrying once`);

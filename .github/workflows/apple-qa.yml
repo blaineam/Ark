@@ -16,9 +16,9 @@ on:
       app: { type: string, required: true, description: 'The name in the app''s soren.config.mjs' }
       ark-ref: { type: string, required: true, description: 'Commit of this repository to take soren from' }
       suites: { type: string, required: true, description: 'JSON list of soren suites, one job each' }
-      runner: { type: string, default: macos-26 }
+      runner: { type: string, default: xcode-27 }
       timeout: { type: number, default: 120, description: 'Minutes for one suite' }
-      max-parallel: { type: number, default: 3, description: 'An account gets five macOS jobs at once, across all its repositories' }
+      max-parallel: { type: number, default: 2, description: 'An account gets five macOS jobs at once, across all its repositories' }
 
 permissions:
   contents: read
@@ -50,12 +50,16 @@ jobs:
           sw_vers; xcodebuild -version; node --version
           xcrun simctl list runtimes available
           df -h /
+      - name: Stop indexing the disk
+        run: sudo mdutil -a -i off || true
       - name: Run ${{ matrix.suite }}
         env:
           APP: ${{ inputs.app }}
           SUITE: ${{ matrix.suite }}
           # No signing identity here, and none is ever added: simulator builds embed their entitlements with ad-hoc signing.
           SOREN_ADHOC_SIGN: '1'
+          # Three cores: compile before a simulator is running, not beside its first start.
+          SOREN_BUILD_FIRST: '1'
           SIGN_ADHOC: '1'
           GATE_IN_GUEST: github
           SOREN_JSON: ${{ runner.temp }}/soren/soren-results.json

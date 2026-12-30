@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildOnlyArgs, groupBuildKey, reusableBuild } from '../lib/runners.mjs';
+import { buildOnlyArgs, genericSimulator, groupBuildKey, reusableBuild, runOnlyArgs } from '../lib/runners.mjs';
 
 const where = { projPath: '/a/App.xcodeproj', destination: 'generic/platform=iOS Simulator', dd: '/tmp/dd' };
 const suite = (o) => ({ name: 'x', scheme: 'App', buildGroup: 'ios', ...o });
@@ -12,6 +12,14 @@ const key = (o, w = where) => groupBuildKey(suite(o), { root: '/a', env: {} }, w
 test('which tests run, and how, is left out of the shared build; build settings stay', () => {
   assert.deepEqual(buildOnlyArgs(['-only-testing:AppTests', '-skip-testing', 'AppUITests/Slow', '-parallel-testing-enabled', 'NO', '-retry-tests-on-failure', 'OTHER_FLAGS=-D X', '-testPlan', 'Full']),
     ['OTHER_FLAGS=-D X', '-testPlan', 'Full']);
+});
+
+test('building first and testing after splits the arguments without losing any', () => {
+  const all = ['-only-testing:AppTests', 'OTHER_FLAGS=-D X', '-parallel-testing-enabled', 'NO', '-testPlan', 'Full'];
+  assert.deepEqual(runOnlyArgs(all), ['-only-testing:AppTests', '-parallel-testing-enabled', 'NO', '-testPlan', 'Full']);
+  assert.deepEqual(runOnlyArgs(), []);
+  assert.equal(genericSimulator('platform=watchOS Simulator,id=1'), 'generic/platform=watchOS Simulator');
+  assert.equal(genericSimulator('platform=macOS'), null);
 });
 
 test('iPhone unit, iPhone UI and iPad UI suites of one group ask for the same build', () => {
