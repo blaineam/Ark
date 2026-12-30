@@ -45,7 +45,13 @@ import XCTest
         XCTAssertFalse(app.buttons["SuiteOffer.all"].exists, "what was bought is no longer for sale")
     }
     func testSubscriptionsLight() { open(["-subs"], dark: false); shot("subs-light"); assertBuyingIsInView(); XCTAssertTrue(app.buttons["SuiteOffer.y"].isSelected) }
-    func testFocus() { open(["-focus"]); shot("focus"); XCTAssertTrue(app.buttons["SuiteOffer.p1"].isSelected) }
+    func testFocusAndFreePick() {
+        open(["-focus"]); shot("focus"); assertBuyingIsInView(); XCTAssertTrue(app.buttons["SuiteOffer.p1"].isSelected)
+        app.buttons["SuiteShowcaseFreePick"].tap(); sleep(1); shot("freepick-asks")
+        app.buttons["SuiteShowcaseFreePickConfirm"].firstMatch.tap(); sleep(1); shot("freepick-done")
+        XCTAssertFalse(app.buttons["SuiteShowcaseFreePick"].exists); XCTAssertFalse(app.buttons["SuiteOffer.p1"].exists)
+        XCTAssertTrue(app.buttons["SuiteOffer.all"].isSelected)
+    }
     func testLargeText() { open(["-subs"], size: "UICTContentSizeCategoryAccessibilityXL", dark: false); shot("large-1"); app.swipeUp(); sleep(1); shot("large-2"); app.swipeUp(); sleep(1); shot("large-3") }
     func testXXXL() { open(size: "UICTContentSizeCategoryXXXL"); shot("xxxl"); assertBuyingIsInView() }
     func testLandscape() { XCUIDevice.shared.orientation = .landscapeLeft; open(["-subs"]); shot("landscape"); assertBuyingIsInView(); XCUIDevice.shared.orientation = .portrait }

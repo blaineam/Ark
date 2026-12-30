@@ -11,6 +11,8 @@ import AppKit
     var busy = false
     var message: String?
     let subs: Bool
+    var claimed: String?
+    func claim(_ id: String) { claimed = id; if let i = offers.firstIndex(where: { $0.id == id }) { offers[i].owned = true } }
     init(subs: Bool) { self.subs = subs }
     func load() async {
         guard offers.isEmpty else { return }
@@ -73,7 +75,7 @@ struct Hills: View {
     return Image(decorative: cg, scale: 2)
 }
 
-@MainActor func demoContent(subs: Bool) -> SuiteShowcaseContent {
+@MainActor func demoContent(subs: Bool, store: DemoStore) -> SuiteShowcaseContent {
     let pal: [([Color], Color)] = [([.indigo, .purple, .pink], .white), ([.blue, .cyan, .teal], .white), ([.purple, .pink, .orange], .white), ([.black, .indigo, .blue], .cyan)]
     let packs = ["Dawn", "Harbor", "Meadow", "Summit"].enumerated().map { i, n in SuiteShowcaseContent.Pack(productID: "p\(i)", title: n, art: AnyViewBox(Hills(colors: pal[i].0, sun: pal[i].1))) }
     let hero = AnyViewBox(SuiteScene(background: AnyViewBox(ZStack { Hills(colors: [.indigo, .purple, .pink], sun: .white); SuiteConfetti(colors: [.white, .pink, .cyan], count: 26) }), layers: [
@@ -91,7 +93,10 @@ struct Hills: View {
        bundles: [.init(tier: .playerWon, title: "Player Won", detail: "Example and every game.", art: AnyViewBox(icons(.playerWon))),
                  .init(tier: .suite, title: "Miller Suite", detail: "Example and every utility.", art: AnyViewBox(icons(.suite))),
                  .init(tier: .ultimate, title: "Ultimate", detail: "Every app and every game.", art: AnyViewBox(icons(.ultimate)))],
-       freeNote: "Free for everyone: the first place you choose.", termsURL: URL(string: "https://example.org/terms")!, privacyURL: URL(string: "https://example.org/privacy")!)
+       freeNote: "Free for everyone: the first place you choose.",
+       freePick: subs || store.claimed != nil ? nil : .init(productIDs: ["p0", "p1", "p3"], note: "One place is free. Choose the one you like best.", confirmation: "You can keep one place free, once. It can’t be changed later.",
+                                                    button: { id in "Keep \(packs.first { $0.id == id }?.title ?? "it") free" }, claim: { store.claim($0) }),
+       termsURL: URL(string: "https://example.org/terms")!, privacyURL: URL(string: "https://example.org/privacy")!)
 }
 
 let demoStyle = SuiteShowcaseStyle(
@@ -100,10 +105,11 @@ let demoStyle = SuiteShowcaseStyle(
 
 @main struct DemoApp: App {
     private let args = ProcessInfo.processInfo.arguments
+    @State private var store = DemoStore(subs: ProcessInfo.processInfo.arguments.contains("-subs"))
     var body: some Scene {
         WindowGroup {
             let subs = args.contains("-subs")
-            SuiteShowcaseView(store: DemoStore(subs: subs), content: demoContent(subs: subs), style: demoStyle, focus: args.contains("-focus") ? "p1" : nil, onBought: { _ in })
+            SuiteShowcaseView(store: store, content: demoContent(subs: subs, store: store), style: demoStyle, focus: args.contains("-focus") ? "p1" : nil, onBought: { _ in })
                 .environment(\.suiteShowcaseStill, args.contains("-still"))
                 #if os(macOS)
                 .task {
