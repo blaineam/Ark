@@ -29,6 +29,7 @@ import AppKit
         o += [.init(id: "sm", name: "Monthly", displayPrice: "$10.00", price: 10, term: .monthly(trialDays: nil), bundle: .suite),
               .init(id: "sy", name: "Yearly", displayPrice: "$80.00", price: 80, term: .yearly(trialDays: 7), bundle: .suite),
               .init(id: "pm", name: "Monthly", displayPrice: "$8.00", price: 8, term: .monthly(trialDays: nil), bundle: .playerWon),
+              .init(id: "py", name: "Yearly", displayPrice: "$100.00", price: 100, term: .yearly(trialDays: nil), bundle: .playerWon),
               .init(id: "um", name: "Monthly", displayPrice: "$18.00", price: 18, term: .monthly(trialDays: nil), bundle: .ultimate),
               .init(id: "uy", name: "Yearly", displayPrice: "$150.00", price: 150, term: .yearly(trialDays: nil), bundle: .ultimate),
               .init(id: "ul", name: "Lifetime", displayPrice: "$500.00", price: 500, term: .once, bundle: .ultimate)]
