@@ -4,35 +4,38 @@ import Observation
 // Offering the plans to someone who really uses the app (owner, 2026-12-22): "Like the ask for review it should gauge user
 // engagement and present it if they are using the app enough." This replaces rule 4 of the 2026-12-19 discoverability note
 // ("no pop-ups"); its other rules stand.
-//   1. Earned: days of real use and finished work, never a launch count or a timer.
+//   1. Earned: the first offer follows the first finished result (2026-12-30; it used to wait for three days of use and five
+//      results, by when most people had decided). Later ones need days of real use and finished work. Never a launch count or a timer.
 //   2. Never to someone who paid, and never while it is unclear whether they did.
-//   3. Only at a calm moment the app names, after something was finished in this session, with nothing else on screen.
+//   3. Only at a calm moment the app names, once the result was seen and closed, in the same session, with nothing else on screen.
+//      It never covers the result, and it can be closed at once.
 //   4. Rare: three times in all, further apart each time. The plans stay in Settings for good.
 //   5. Never within a week of the App Store review request, in either direction.
 // `SuiteOfferPolicy` decides and is pure; `SuiteOfferCenter` waits for the calm moment. Both are tested.
 
-/// How much use earns an offer. The defaults are for a utility; `game` counts finished rounds, which come faster.
+/// How much use earns an offer: the first finished thing earns the first, `repeats` the later ones.
+/// The defaults are for a utility; `game` counts finished rounds, which come faster, so its repeats need more of them.
 public struct SuiteOfferRules: Equatable, Sendable {
     /// What has to pass before the next offer once the plans have been on screen.
     public struct Gap: Equatable, Sendable {
         public var days: Int, wins: Int
         public init(days: Int, wins: Int) { self.days = days; self.wins = wins }
     }
-    /// Different calendar days on which something was finished.
+    /// Different calendar days on which something was finished, before the first offer.
     public var daysOfUse: Int
-    /// Things finished in all: an export, a saved edit, a won round.
+    /// Things finished before the first offer: an export, a saved edit, a won round.
     public var wins: Int
     /// One entry for each repeat. When they run out, the app never offers again.
     public var repeats: [Gap]
     /// Quiet days between an offer and a review request.
     public var daysFromReview: Int
 
-    public init(daysOfUse: Int = 3, wins: Int = 5, repeats: [Gap] = [.init(days: 30, wins: 10), .init(days: 90, wins: 10)],
+    public init(daysOfUse: Int = 1, wins: Int = 1, repeats: [Gap] = [.init(days: 30, wins: 10), .init(days: 90, wins: 10)],
                 daysFromReview: Int = 7) {
         self.daysOfUse = max(1, daysOfUse); self.wins = max(1, wins); self.repeats = repeats; self.daysFromReview = max(0, daysFromReview)
     }
     public static let utility = SuiteOfferRules()
-    public static let game = SuiteOfferRules(wins: 10, repeats: [.init(days: 30, wins: 20), .init(days: 90, wins: 20)])
+    public static let game = SuiteOfferRules(repeats: [.init(days: 30, wins: 20), .init(days: 90, wins: 20)])
 }
 
 /// Whether this person already has the paid features.

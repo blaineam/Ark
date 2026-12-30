@@ -133,13 +133,16 @@ where its paid features live.
 The policy is pure and tested (`DiscoveryTests`); views carry no prices (StoreKit supplies them in the sheet). Strings are in nine locales,
 machine-written and marked `needs_review`.
 
-## Offering the plans to engaged people (owner, 2026-12-22)
+## Offering the plans (owner, 2026-12-22; first offer moved up 2026-12-30)
 
 "Like the ask for review it should gauge user engagement and present it if they are using the app enough." `SuiteOffer.swift` holds one rule for
 every app: `SuiteOfferPolicy` decides (pure), `SuiteOfferCenter` waits for the calm moment, `.suiteOffer` presents the app's own plans sheet.
 
-- **Earned:** something finished on 3 different days and 5 finished things in all (10 rounds in a game).
-- **Rare:** 3 offers in all. The second waits 30 days and 10 more finished things, the third 90 days and 10 more (20 in a game). Opening the
+- **Earned:** the first finished result earns the first offer, once. Until 2026-12-30 it waited for 3 different days and 5 finished things
+  (10 rounds in a game), by when most people had already decided.
+- **After the result, never over it:** `finishedSomething()` alone shows nothing. The offer waits for `calmMoment()`, which an app calls when
+  the result was seen and closed. The plans have a close button from the first frame.
+- **Rare:** 3 offers in all, the later two unchanged. The second waits 30 days and 10 more finished things, the third 90 days and 10 more (20 in a game). Opening the
   plans by hand, or through a locked feature, starts the same wait and uses up no offer.
 - **Never to someone who paid**, and never when the purchase record could not be read (`SuiteOwnership.unknown`).
 - **Never mid-task:** only at a moment the app names (`calmMoment()`), after something was finished in the same session, with a clear screen and
@@ -149,7 +152,8 @@ every app: `SuiteOfferPolicy` decides (pure), `SuiteOfferCenter` waits for the c
 - **Never an empty sheet:** nothing is offered while the App Store lists no product.
 
 Each app calls `finishedSomething()` on its success path, `calmMoment()` when the person is between things, and `plansOpened()` where a tap
-opens the plans. Every app also keeps a plain "Plans" row in Settings or its nearest equivalent.
+opens the plans. `finishedSomething()` belongs only where the result is a good one: a batch that saved space, a cleared board, an export
+that was written. An app that wants a habit first can still pass its own `SuiteOfferRules`. Every app also keeps a plain "Plans" row in Settings or its nearest equivalent.
 
 ## What stays out of scope
 

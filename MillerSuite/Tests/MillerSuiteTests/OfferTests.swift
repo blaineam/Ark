@@ -22,15 +22,40 @@ private final class Clock: @unchecked Sendable {
         for d in 0..<days { if d > 0 { clock.pass(days: 1) }; for _ in 0..<wins { p.recordWin() } }
     }
 
-    @Test func aNewPersonIsLeftAlone() {
+    @Test func theFirstFinishedResultEarnsTheFirstOffer() {
+        for (rules, app) in [(SuiteOfferRules.utility, "org.example.Tool"), (SuiteOfferRules.game, "org.example.Game")] {
+            let p = policy(rules, app: app)
+            #expect(p.decision(.notPaid) == .notEnoughUse)          // opening the app earns nothing
+            p.recordWin()
+            #expect(p.decision(.notPaid) == .show)
+            p.recordOffer(); p.recordWin()
+            #expect(p.decision(.notPaid) == .seenRecently)          // once, not after every result
+        }
+    }
+
+    @Test func aFirstResultNeverOffersToSomeoneWhoPaid() {
         let p = policy()
-        #expect(p.decision(.notPaid) == .notEnoughUse)
+        p.recordWin()
+        #expect(p.decision(.paid) == .alreadyPaid)
+        #expect(p.decision(.unknown) == .ownershipUnknown)
+    }
+
+    @Test func someoneOfferedUnderTheOldRuleStartsNoNewRound() {
+        let p = policy(.init(daysOfUse: 3, wins: 5))
+        use(p, days: 3, wins: 5); p.recordOffer()
+        let now = policy()
+        now.recordWin()
+        #expect(now.offers == 1 && now.decision(.notPaid) == .seenRecently)
+    }
+
+    @Test func anAppMayStillAskForAHabitFirst() {
+        let p = policy(.init(daysOfUse: 3, wins: 5))
         use(p, days: 1, wins: 50)                                   // one busy day is not a habit
         #expect(p.decision(.notPaid) == .notEnoughUse)
     }
 
-    @Test func daysAloneAreNotEnough() {
-        let p = policy()
+    @Test func daysAloneAreNotEnoughForAHabit() {
+        let p = policy(.init(daysOfUse: 3, wins: 5))
         use(p, days: 4, wins: 1)
         #expect(p.daysOfUse == 4 && p.decision(.notPaid) == .notEnoughUse)
         p.recordWin()
@@ -89,7 +114,7 @@ private final class Clock: @unchecked Sendable {
     }
 
     @Test func progressSurvivesARelaunchAndStaysPerApp() {
-        use(policy(), days: 3, wins: 5)
+        policy().recordWin()
         #expect(policy().decision(.notPaid) == .show)
         #expect(policy(app: "org.example.Other").decision(.notPaid) == .notEnoughUse)
     }
@@ -102,9 +127,10 @@ private final class Clock: @unchecked Sendable {
         defaults.set(early, forKey: SuiteReviewRecord.keys[1]); #expect(SuiteReviewRecord.last(defaults) == late)
     }
 
-    @Test func gamesNeedMoreRounds() {
+    @Test func gamesNeedMoreRoundsBeforeARepeat() {
         let p = policy(.game)
-        use(p, days: 3, wins: 3); #expect(p.decision(.notPaid) == .notEnoughUse)
+        p.recordWin(); p.recordOffer()
+        clock.pass(days: 30); use(p, days: 1, wins: 19); #expect(p.decision(.notPaid) == .seenRecently)
         p.recordWin(); #expect(p.decision(.notPaid) == .show)
     }
 
