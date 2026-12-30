@@ -153,9 +153,9 @@ struct ShowcaseCopyTests {
     }
 
     @Test func savingsComeFromTheSamePlansMonthlyPriceOnly() {
-        let own = [offer("m", 1.99, .monthly(trialDays: nil)), offer("y", 14.99, .yearly(trialDays: nil))]
+        let own = [offer("m", 3, .monthly(trialDays: nil)), offer("y", 24, .yearly(trialDays: nil))]
         let other = offer("b", 100, .monthly(trialDays: nil), bundle: .suite)
-        #expect(SuiteShowcaseCopy.detail(own[1], among: [other] + own) == "Save 37%")
+        #expect(SuiteShowcaseCopy.detail(own[1], among: [other] + own) == "Save 33%")
         #expect(!SuiteShowcaseCopy.detail(own[1], among: [other, own[1]]).contains("Save"))
     }
 
