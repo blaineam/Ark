@@ -143,10 +143,46 @@ export async function scoreOf(tomDir, { style, seed, hitMs, out }) {
   return { barMs, bars: Math.round(hitMs / barMs), bpm: blueprint.bpm, key: blueprint.key, mode: blueprint.mode, style: blueprint.style, seed: blueprint.seed };
 }
 
+/** Puts the scenes, the words and the tune together. Every input is brought to one clock first, or the joins refuse to work. */
+export async function joinClip({ scenes, pages, cuts, wav, out, shape, ink, transition = 'smoothleft' }) {
+  const { width, height } = SHAPES[shape];
+  const n = scenes.length, total = cuts.at(-1).end + TAIL;
+  const same = `fps=${FPS},settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p,setsar=1`;
+  // Scenes flow into each other on the beat; the end card comes in on Tom's last note.
+  const inputs = [], graph = [];
+  scenes.forEach((file, i) => { inputs.push('-i', file); graph.push(`[${i}:v]${same}[s${i}]`); });
+  inputs.push('-f', 'lavfi', '-t', String((TAIL + BLEND) / 1000), '-i', `color=c=${ink}:s=${width}x${height}:r=${FPS}`);
+  graph.push(`[${n}:v]${same}[s${n}]`);
+  let video = 's0';
+  let offset = 0;
+  for (let i = 1; i <= n; i++) {
+    offset = cuts[i - 1].end / 1000;
+    graph.push(`[${video}][s${i}]xfade=transition=${i === n ? 'fade' : transition}:duration=${BLEND / 1000}:offset=${offset.toFixed(3)}[v${i}]`);
+    video = `v${i}`;
+  }
+  let input = n + 1;
+  for (const p of pages) {
+    const start = p.i < n ? cuts[p.i].start : cuts.at(-1).end;
+    const stop = p.i < n ? cuts[p.i].end : total;
+    const from = (start + (p.i === 0 && p.k === 0 ? 60 : 180) + p.k * 130) / 1000;
+    const to = (stop - (p.i < n ? 60 : 0)) / 1000;
+    inputs.push('-loop', '1', '-t', String(total / 1000), '-i', p.out);
+    const leave = p.i < n ? `,fade=t=out:st=${(to - 0.16).toFixed(3)}:d=0.16:alpha=1` : '';
+    graph.push(`[${input}:v]format=rgba,fade=t=in:st=${from.toFixed(3)}:d=0.22:alpha=1${leave}[t${input}]`);
+    const rise = `'if(lt(t,${from.toFixed(3)}),46,46*pow(1-min((t-${from.toFixed(3)})/0.42,1),3))'`;
+    graph.push(`[${video}][t${input}]overlay=x=0:y=${rise}:enable='between(t,${from.toFixed(3)},${to.toFixed(3)})'[o${input}]`);
+    video = `o${input}`;
+    input++;
+  }
+  inputs.push('-i', wav);
+  graph.push(`[${video}]format=yuv420p[out]`);
+  await run('ffmpeg', ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph.join(';'), '-map', '[out]', '-map', `${input}:a`, '-t', String(total / 1000), '-r', String(FPS),
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out], { maxBuffer: 1 << 26 });
+}
+
 /** Renders one clip in one shape. Returns the video, its still pictures, and what it was made from. */
 export async function makeClip({ clip, plan, shape, shotDir, iconPath, platforms, seed, out, work, monkrDir, tomDir, log = () => {} }) {
   await mkdir(work, { recursive: true });
-  const { width, height } = SHAPES[shape];
   const n = clip.scenes.length;
   const wav = join(work, 'music.wav');
   const music = await scoreOf(tomDir, { style: clip.music ?? plan.look.music, seed, hitMs: clip.hit ?? Math.max(7000, n * 2300), out: wav });
@@ -168,35 +204,7 @@ export async function makeClip({ clip, plan, shape, shotDir, iconPath, platforms
     log(`  scene ${i + 1}/${n} (${(ms / 1000).toFixed(1)} s)`);
   }));
 
-  // Scenes flow into each other on the beat; the end card comes in on Tom's last note.
-  const inputs = [], graph = [];
-  parts.forEach((_, i) => inputs.push('-i', join(work, `s${i}.mp4`)));
-  inputs.push('-f', 'lavfi', '-t', String((TAIL + BLEND) / 1000), '-i', `color=c=${plan.look.ink}:s=${width}x${height}:r=${FPS}`);
-  let video = '0:v';
-  let offset = 0;
-  for (let i = 1; i <= n; i++) {
-    offset = cuts[i - 1].end / 1000;
-    graph.push(`[${video}][${i}:v]xfade=transition=${i === n ? 'fade' : clip.transition ?? 'smoothleft'}:duration=${BLEND / 1000}:offset=${offset.toFixed(3)}[v${i}]`);
-    video = `v${i}`;
-  }
-  let input = n + 1;
-  for (const p of pages) {
-    const start = p.i < n ? cuts[p.i].start : cuts.at(-1).end;
-    const stop = p.i < n ? cuts[p.i].end : total;
-    const from = (start + (p.i === 0 && p.k === 0 ? 60 : 180) + p.k * 130) / 1000;
-    const to = (stop - (p.i < n ? 60 : 0)) / 1000;
-    inputs.push('-loop', '1', '-t', String(total / 1000), '-i', p.out);
-    const leave = p.i < n ? `,fade=t=out:st=${(to - 0.16).toFixed(3)}:d=0.16:alpha=1` : '';
-    graph.push(`[${input}:v]format=rgba,fade=t=in:st=${from.toFixed(3)}:d=0.22:alpha=1${leave}[t${input}]`);
-    const rise = `'if(lt(t,${from.toFixed(3)}),46,46*pow(1-min((t-${from.toFixed(3)})/0.42,1),3))'`;
-    graph.push(`[${video}][t${input}]overlay=x=0:y=${rise}:enable='between(t,${from.toFixed(3)},${to.toFixed(3)})'[o${input}]`);
-    video = `o${input}`;
-    input++;
-  }
-  inputs.push('-i', wav);
-  graph.push(`[${video}]format=yuv420p[out]`);
-  await run('ffmpeg', ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph.join(';'), '-map', '[out]', '-map', `${input}:a`, '-t', String(total / 1000), '-r', String(FPS),
-    '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out], { maxBuffer: 1 << 26 });
+  await joinClip({ scenes: parts.map((_, i) => join(work, `s${i}.mp4`)), pages, cuts, wav, out, shape, ink: plan.look.ink, transition: clip.transition });
 
   const stills = [];
   for (const [i, cut] of cuts.entries()) {
