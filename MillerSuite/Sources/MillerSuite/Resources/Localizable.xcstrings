@@ -1977,6 +1977,66 @@
         }
       }
     },
+    "suite.showcase.apart": {
+      "extractionState": "manual",
+      "comment": "Machine-written translations, not native-reviewed.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%3$lld%% less a year than %1$@ and %2$@ bought apart"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%3$lld%% weniger im Jahr als %1$@ und %2$@ einzeln"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%3$lld%% menos al año que %1$@ y %2$@ por separado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%3$lld%% de moins par an que %1$@ et %2$@ séparément"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%3$lld%% in meno all'anno rispetto a %1$@ e %2$@ separati"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%1$@と%2$@を別々に購入するより年間%3$lld%%お得"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%1$@ 및 %2$@을(를) 따로 살 때보다 연간 %3$lld%% 저렴"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%3$lld%% a menos por ano do que %1$@ e %2$@ separados"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "比分别购买 %1$@ 和 %2$@ 每年省 %3$lld%%"
+          }
+        }
+      }
+    },
     "suite.showcase.back": {
       "extractionState": "manual",
       "comment": "Machine-written translations, not native-reviewed.",

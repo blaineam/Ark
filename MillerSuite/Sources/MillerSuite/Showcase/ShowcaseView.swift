@@ -265,6 +265,14 @@ public struct SuiteShowcaseView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Under Ultimate only: how much less it is than the two smaller bundles, when this app sells all three.
+    @ViewBuilder private func together(_ b: SuiteShowcaseContent.Bundle) -> some View {
+        if b.tier == .ultimate, let percent = SuiteShowcaseCopy.savedTogether(store.offers),
+           let games = content.bundles.first(where: { $0.tier == .playerWon })?.title, let utilities = content.bundles.first(where: { $0.tier == .suite })?.title {
+            Text(SuiteShowcaseCopy.text("apart", games, utilities, percent)).font(words(.caption, .semibold)).padding(.top, 2)
+        }
+    }
+
     private func bundleCard(_ b: SuiteShowcaseContent.Bundle) -> some View {
         Button { open(b.tier) } label: {
             VStack(alignment: .leading, spacing: 0) {
@@ -272,6 +280,7 @@ public struct SuiteShowcaseView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(b.title).font(title(17, .headline))
                     Text(b.detail).font(words(.caption)).foregroundStyle(soft)
+                    together(b)
                     Spacer(minLength: 6)
                     Text(SuiteShowcaseCopy.text("seePlans")).font(words(.footnote, .semibold)).underline()
                 }
@@ -291,6 +300,7 @@ public struct SuiteShowcaseView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(b.title).font(words(.subheadline, .semibold))
                     Text(b.detail).font(words(.caption)).foregroundStyle(soft)
+                    together(b)
                 }
                 .multilineTextAlignment(.leading).padding(.vertical, 12)
                 Spacer(minLength: 0)
