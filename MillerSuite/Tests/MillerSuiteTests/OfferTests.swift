@@ -247,3 +247,98 @@ private final class Clock: @unchecked Sendable {
         #expect(c.calmMoment() == nil && c.policy.wins == 0)
     }
 }
+
+@MainActor @Suite struct ReviewAskTests {
+    private let clock = Clock()
+    private let defaults = UserDefaults(suiteName: "SuiteReviewAskTests.\(UUID().uuidString)")!
+
+    private func ask(_ version: String = "1.0", rules: SuiteReviewRules = .utility) -> SuiteReviewAsk {
+        SuiteReviewAsk(rules: rules, defaults: defaults, version: version, now: { [clock] in clock.now })
+    }
+    /// Ten launches, three finished things and a week.
+    private func earn() {
+        for _ in 0..<10 { ask().recordLaunch() }
+        for _ in 0..<3 { ask().recordSuccess() }
+        clock.pass(days: 7)
+    }
+    private func center(_ review: SuiteReviewAsk?, owns: SuiteOwnership = .paid, busy: Bool = false,
+                        rules: SuiteOfferRules = .utility) -> SuiteOfferCenter {
+        let policy = SuiteOfferPolicy(appID: "org.example.App", rules: rules, store: SuiteMemoryNudgeStore(),
+                                      lastReviewRequest: { nil }, now: { [clock] in clock.now })
+        return SuiteOfferCenter(policy: policy, settle: .zero, review: review, ownership: { owns }, plansLoad: { true }, isBusy: { busy })
+    }
+
+    @Test func useEarnsItAndNothingElseDoes() {
+        #expect(ask().decision == .notEnoughUse)
+        for _ in 0..<10 { ask().recordLaunch() }
+        clock.pass(days: 30)
+        #expect(ask().decision == .notEnoughUse)                    // opened often, finished nothing
+        for _ in 0..<3 { ask().recordSuccess() }
+        #expect(ask().decision == .ask)
+    }
+
+    @Test func aLaunchCountsOnceHoweverManyWindowsOpen() {
+        let one = ask()
+        for _ in 0..<20 { one.recordLaunch(); one.recordSuccess() }
+        clock.pass(days: 30)
+        #expect(one.decision == .notEnoughUse)
+    }
+
+    @Test func oncePerVersionAndMonthsApart() {
+        earn(); ask().recordAsk()
+        #expect(ask().decision == .askedForThisVersion)
+        clock.pass(days: 119); #expect(ask("1.1").decision == .askedRecently)
+        clock.pass(days: 1); #expect(ask("1.1").decision == .ask)
+        #expect(ask("1.0").decision == .askedForThisVersion)
+    }
+
+    @Test func theOfferSeesTheDateOfTheRequest() {
+        earn(); ask().recordAsk()
+        #expect(SuiteReviewRecord.last(defaults) == clock.now)
+    }
+
+    @Test func asksPeopleWhoPaidAndPeopleWhoDidNotAlike() async {
+        earn()
+        let paid = center(ask("2.0"))
+        paid.finishedSomething()
+        #expect(paid.reviewRequests == 0)                           // finishing alone asks nothing
+        await paid.calmMoment()?.value
+        #expect(paid.reviewRequests == 1 && !paid.isPresented)
+        clock.pass(days: 120)
+        let free = center(ask("3.0"), owns: .notPaid, rules: .init(wins: 99))
+        free.finishedSomething()
+        await free.calmMoment()?.value
+        #expect(free.reviewRequests == 1 && !free.isPresented)
+    }
+
+    @Test func thePlansGoFirstAndTheRequestWaitsAWeek() async {
+        earn()
+        let c = center(ask(), owns: .notPaid)
+        c.finishedSomething()
+        await c.calmMoment()?.value
+        #expect(c.isPresented && c.reviewRequests == 0)
+        c.isPresented = false
+        c.finishedSomething(); await c.calmMoment()?.value
+        #expect(c.reviewRequests == 0)
+        clock.pass(days: 7)
+        await c.calmMoment()?.value
+        #expect(c.reviewRequests == 1)
+        await c.calmMoment()?.value
+        #expect(c.reviewRequests == 1)
+    }
+
+    @Test func neverAtLaunchOverWorkOrInAScreenshot() async {
+        earn()
+        let launched = center(ask())
+        #expect(launched.calmMoment() == nil)
+        let busy = center(ask(), busy: true)
+        busy.finishedSomething(); await busy.calmMoment()?.value
+        #expect(busy.reviewRequests == 0 && ask().decision == .ask) // not used up
+        let elsewhere = center(ask(), owns: .unknown)               // not from the App Store, or it cannot say
+        elsewhere.finishedSomething(); await elsewhere.calmMoment()?.value
+        #expect(elsewhere.reviewRequests == 0 && ask().decision == .ask)
+        let shots = center(ask()); shots.isEnabled = false
+        shots.finishedSomething()
+        #expect(shots.calmMoment() == nil)
+    }
+}

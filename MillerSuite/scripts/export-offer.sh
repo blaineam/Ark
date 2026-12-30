@@ -11,6 +11,8 @@ S="$(cd "$(dirname "$0")/../Sources/MillerSuite" && pwd)"
   echo
   cat "$S/SuiteOffer.swift"
   echo
+  sed '/^import Foundation$/d' "$S/SuiteReviewAsk.swift"
+  echo
   sed -n '/^\/\/\/ Where a nudge/,/^public final class SuiteMemoryNudgeStore/p' "$S/SuiteDiscovery.swift" | sed '$d' \
     | sed "s/ Defaults to the app's own \`UserDefaults\`; tests use \`SuiteMemoryNudgeStore\`\.//"
 } > "$DST"

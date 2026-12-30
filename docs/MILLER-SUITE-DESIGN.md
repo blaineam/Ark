@@ -149,6 +149,9 @@ every app: `SuiteOfferPolicy` decides (pure), `SuiteOfferCenter` waits for the c
   nobody typing. Work that starts meanwhile drops the offer without using it up.
 - **Never within 7 days of a review request**, in either direction (`mayAskForReview`; the request's date is
   read from the app's rating manager, `SuiteReviewRecord`).
+- **The review request, for an app without its own:** `SuiteOfferCenter(..., review: SuiteReviewAsk())` asks at the same calm moments, for people
+  who paid and people who didn't alike, after 10 launches, 7 days and 3 finished things (5, 2 and 5 in a game), once per version and 120 days
+  apart. An app that already has a rating manager passes nothing.
 - **Never an empty sheet:** nothing is offered while the App Store lists no product.
 
 Each app calls `finishedSomething()` on its success path, `calmMoment()` when the person is between things, and `plansOpened()` where a tap
