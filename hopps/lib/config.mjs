@@ -123,6 +123,9 @@ export const DEFAULTS = {
     autoFixCrashesPerDay: 3,
     autoFixCrashesMinConfidence: 0.75,
     crashTriageModel: 'haiku',
+    // `hopps crashes` for a scheduled session that fixes crashes with nobody there. It lists facts rebuilt from each
+    // report (numbers, fixed words, places in your own code), never the report's text. lib/crash-facts.mjs
+    unattendedCrashFixes: false,
   },
   // The Security page (lib/posture.mjs). audit: your private audit file, { repo: "owner/private-repo", path, ref? }
   // read through gh, or { file: "~/…/audit.json" }. Unset: only what GitHub's own scanners say. It lists weaknesses

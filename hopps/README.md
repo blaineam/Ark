@@ -265,6 +265,12 @@ A `fixed` finding also takes `fixedAt` and `proof` (where it was fixed, in one s
     deterministic, and a clear local fix exists, with ≥ 75% confidence, seen in the last 14 days, stack not
     obfuscated. With the setting on, those get a fix job **drafted**: it waits for you to read its prompt and tap
     Start. A stranger can write crash text and TestFlight comments, so that verdict never starts or ships anything.
+  - **Crashes for a scheduled session** (`jobs.unattendedCrashFixes`, **off by default**). `hopps crashes` prints the
+    open crashes for a session of yours that fixes them with nobody there. It never prints the report. It prints facts
+    rebuilt from it: counts, dates, versions, a failure name from a fixed list, and places (file, line, names) that
+    exist in the app's own code. Each crash says who it is for: `fix`, `owner` (purchases, sign-in, encryption, saved
+    data, or two fixes that didn't work) or `wait` (no readable place in your code). `hopps crashes try <ref>` counts an
+    attempt. Name the exception or the top frame in the commit message and Hopps links the fix.
 - **Plan.** A small kanban (Ideas → Up next → In progress → Shipped) fed by you, tickets and suggestions.
 
 ## Ad-hoc installs (📲 Ad hoc)
@@ -393,6 +399,11 @@ if the server is tailnet-only. Then tap **Send test via ntfy**.
   Low risk means: only `.xcstrings`/`.strings`/`.stringsdict`, Android `res/values*/strings.xml`, `i18n/*.json`,
   `appstore-metadata*.md`, `README.md` or a changelog; plain files, nothing hidden or under `docs/`; small; no
   links, addresses or markup added; Claude reported low risk and no failed tests. It is a filter, not a proof.
+
+- **One way round the tap, if you turn it on.** With `jobs.unattendedCrashFixes: true`, a scheduled session outside Hopps can
+  read `hopps crashes` and act on it, so a crash report can lead to a code change nobody started by hand. The report's
+  words can't get through (`lib/crash-facts.mjs`), but the numbers and the places in your code still come from it: give
+  that session your tests and checks as its limit, and keep releases behind them.
 
 ### Fix jobs and prompt injection
 
