@@ -437,3 +437,12 @@ pre.stack .app.top { box-shadow: inset 3px 0 0 var(--s1); }
 .qa-suites li { max-width: 100%; overflow-wrap: anywhere; }
 .qa-suites li i, .qa-suites li em, .qa-suites li::after { flex: none; white-space: nowrap; }
 .ptile .prop-legend span { white-space: normal; }
+/* Security: QA's cards, with a table of dated checks inside. */
+.sec-h { margin: 24px 0 12px; }
+.sec-grid { align-items: start; }
+.sec-t th { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); white-space: normal; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+.sec-t td { padding: 6px 0; font-size: 13px; vertical-align: top; }
+.sec-t .sec-pass td:nth-child(2) { color: var(--good-ink); } .sec-t .sec-error td:nth-child(2) { color: var(--serious); } .sec-t .sec-notrun td, .sec-t .sec-skip td { color: var(--muted); }
+.sec-l { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
+.qa-card h4 { margin: 14px 0 6px; font-size: 13px; color: var(--ink-2); }
+.qa-badge.none { color: var(--muted); }

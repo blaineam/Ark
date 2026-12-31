@@ -92,6 +92,7 @@ route('GET', '/api/overview', async ({ q }) => {
   const k = (key) => rangeDelta(null, key, r);
   const followers = all(`SELECT f.source, f.value FROM facts f JOIN (SELECT source, max(date) d FROM facts WHERE app='_social' AND metric IN ('subscribers','followers') AND dim='' GROUP BY source) m ON f.source = m.source AND f.date = m.d WHERE f.app='_social' AND f.metric IN ('subscribers','followers') AND f.dim=''`);
   const site = (a, b) => get(`SELECT coalesce(sum(value),0) v FROM facts WHERE source='web' AND app='_site' AND metric='page_views' AND dim='' AND date BETWEEN ? AND ?`, a, b).v;
+  const securityRed = (await securityBoard().catch(() => null))?.counts.red || 0;
   const siteCur = site(r.from, r.to), sitePrev = r.noPrev ? null : site(r.prevFrom, r.prevTo);
   return {
     range: r,
@@ -110,6 +111,7 @@ route('GET', '/api/overview', async ({ q }) => {
       running: get(`SELECT count(*) n FROM jobs WHERE status IN ('queued','running') AND kind NOT IN ('triage','crash-triage')`).n,
       newCrashes: get(`SELECT count(*) n FROM crashes WHERE status IN ('new','regressed') AND last_seen >= ?`, daysAgo(30)).n,
       regressedCrashes: get(`SELECT count(*) n FROM crashes WHERE status = 'regressed'`).n,
+      securityRed,
       adhocPending: get(`SELECT count(*) n FROM snapshots WHERE source = 'adhoc' AND app = '_device' AND json_extract(json, '$.status') = 'pending'`).n,
       followers: Object.fromEntries(followers.map((f) => [f.source, f.value])),
       qaFailing: (() => { const q = get("SELECT json FROM snapshots WHERE source = 'soren' AND app = '_qa' AND key = 'status'"); return q ? JSON.parse(q.json).projects.filter((p) => p.latest && (p.state ? p.state === 'fail' : p.latest.ok === false) && !p.running && !archivedApps().has(p.app)).length : 0; })(),
@@ -691,6 +693,14 @@ route('GET', '/api/income', async ({ q }) => {
     playApps: apps.filter((a) => a.play?.packageName).map((a) => a.name),
     run: get(`SELECT status, last_ok, last_error, detail FROM runs WHERE source = 'asc-subs'`) || null,
   };
+});
+
+// ---- security ------------------------------------------------------------------------------------
+// Findings that aren't fixed yet: behind the same sign-in as everything else, and never in a report or an AI prompt.
+const securityBoard = async () => { const L = listings(); return (await import('./posture.mjs')).current((await visibleApps()).map((a) => ({ name: a.name, icon: L.get(a.name)?.icon || siteIcon(a.name), archived: a.archived }))); };
+route('GET', '/api/security', async () => {
+  const { CHECKS, STATES } = await import('./posture.mjs'), collector = COLLECTORS.find((c) => c.meta.name === 'security'), cfg = await loadConfig();
+  return { ...(await securityBoard()), checkNames: CHECKS, states: STATES, configured: Boolean(cfg.security?.audit), missing: await collector.needs(), run: get("SELECT status, last_ok, last_error, detail FROM runs WHERE source = 'security'") || null };
 });
 
 // ---- the sales loop --------------------------------------------------------------------------------

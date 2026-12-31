@@ -299,6 +299,8 @@ ${c.bold('usage')}: hopps <command>
   mesh [sub]           token | add <name> <url> | remove <name> | (status)
   custom-report <name> run a configured yearly report now (--year=YYYY)
   organizer-sweep      refresh Xcode Organizer's App Store crash cache (--force, --only=<bundleId>:<platform>,…)
+  security [sub]       each app's security standing: (status) | audit <owner/repo> <path> [--ref=<branch>] | audit <file> | audit off
+                       (--json for machines)
   growth [sub]         the sales loop: (status) | baseline | rank | report | work | tick
                        propose <app> <step> <lever> "<change>" [--method=page-test] [--was="…"] [--version=X]
                        version <id> <X> | started <id> | seen <id> | drop <id> | restored <id>
@@ -398,6 +400,23 @@ switch (cmd) {
     const out = flags.out || join(reportsDir(cfg), r.from.slice(0, 4), `Hopps ${r.label.replace(/[^\w -]/g, '')} (${r.from} to ${r.to}).pdf`);
     ok(`report saved: ${await writeReport(cfg, r.key, out)}`);
     info('(needs the daemon running — `hopps install` — since Chrome prints the live report page)');
+    break;
+  }
+  case 'security': {
+    open();
+    const cfg = await loadConfig(), [sub, a, b] = pos;
+    if (sub === 'audit') {
+      const { isRepo, parseAudit } = await import('./lib/posture.mjs'), { readAudit } = await import('./lib/collectors/security.mjs');
+      const audit = a === 'off' ? null : isRepo(a) && b ? { repo: a, path: b, ref: flags.ref || null } : a ? { file: a } : undefined;
+      if (audit === undefined) { err('hopps security audit <owner/repo> <path> [--ref=<branch>] | <file> | off'); process.exit(2); }
+      try { if (audit) { const n = parseAudit(await readAudit(audit)); info(`${n.apps.length} apps, ${n.findings.length} findings`); } } catch (x) { err(x.message); process.exit(2); }
+      cfg.security = { ...cfg.security, audit }; await saveConfig(cfg); ok(audit ? 'audit file set; the next reading uses it (hopps collect security)' : 'audit file removed from the settings');
+      break;
+    }
+    const d = (await import('./lib/posture.mjs')).current((await loadApps(cfg)).filter((x) => !x.ignore && x.name !== 'Archived'));
+    if (flags.json) { console.log(JSON.stringify(d, null, 2)); break; }
+    const color = { red: c.red, yellow: c.yellow, unknown: c.gray, green: c.green };
+    console.log(`${tag} ${c.dim(`GitHub read ${d.githubAt || 'never'} · audit ${d.audit?.last?.slice(0, 10) || 'none'}`)}\n${d.apps.filter((x) => !x.archived).map((x) => `  ${color[x.status]('●')} ${x.name.padEnd(28)} ${x.worst?.text || c.dim(x.status === 'unknown' ? 'a check is missing or too old' : '')}`).join('\n')}`);
     break;
   }
   case 'growth': {

@@ -124,6 +124,10 @@ export const DEFAULTS = {
     autoFixCrashesMinConfidence: 0.75,
     crashTriageModel: 'haiku',
   },
+  // The Security page (lib/posture.mjs). audit: your private audit file, { repo: "owner/private-repo", path, ref? }
+  // read through gh, or { file: "~/…/audit.json" }. Unset: only what GitHub's own scanners say. It lists weaknesses
+  // that aren't fixed yet, so never keep it in a public repo.
+  security: { audit: null },
   // The sales loop (lib/growth.mjs). Off, it measures and ranks but starts nothing. hold: a reason that
   // keeps every new test waiting (a wave of releases, say); tests already running are still read.
   growth: { enabled: false, hold: null },

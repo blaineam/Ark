@@ -12,7 +12,8 @@ import * as review from './review.mjs';
 import * as soren from './soren.mjs';
 import * as appgoblin from './appgoblin.mjs';
 import * as coverage from './coverage.mjs';
+import * as security from './security.mjs';
 
 // Order matters on a cold start: the public lookup learns trackIds that ASC sales attribution uses.
-export const COLLECTORS = [review, appstorePublic, asc, subs, play, crashes, organizer, msstore, cloudflare, social, mail, soren, appgoblin, coverage];
+export const COLLECTORS = [review, appstorePublic, asc, subs, play, crashes, organizer, msstore, cloudflare, social, mail, soren, appgoblin, coverage, security];
 export const byName = (n) => COLLECTORS.find((c) => c.meta.name === n);
