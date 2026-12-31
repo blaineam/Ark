@@ -14,6 +14,3 @@ jobs:
           export HOPPS_DIR=$PWD/hopps HOPPS_HOME=/tmp/hh HOPPS_PORT=8899 ROCKET_CONFIG_DIR=/nonexistent
           node tmpshots/demo.mjs; (node hopps/hopps.mjs serve --no-scheduler > /tmp/serve.log 2>&1 &) ; sleep 3
           node tmpshots/shots.mjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with: { name: shots, path: shots }
