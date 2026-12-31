@@ -103,7 +103,7 @@ async function endPages(end, plan, shape, iconPath) {
     *{margin:0;box-sizing:border-box}html,body{width:${width}px;height:${height}px;background:transparent;overflow:hidden;font-family:'${plan.look.font}',sans-serif;color:${plan.look.text}}
     .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 80px}
     img{width:250px;height:250px;border-radius:56px;box-shadow:0 30px 90px rgba(0,0,0,.5)}h1{font-weight:800;font-size:118px;letter-spacing:-.045em;margin-top:42px}
-    p{font-weight:700;font-size:48px;line-height:1.28;letter-spacing:-.015em;margin-top:14px;max-width:860px}.s{font-weight:500;font-size:34px;opacity:.82;margin-top:30px}
+    p{font-weight:700;font-size:48px;line-height:1.28;letter-spacing:-.015em;margin-top:14px;max-width:860px;text-wrap:balance}.s{font-weight:500;font-size:36px;opacity:.85;margin-top:30px;text-wrap:balance}
     .u{display:inline-block;font-weight:700;font-size:36px;color:${plan.look.ink};background:${plan.look.accent};padding:19px 38px;border-radius:99px;margin-top:52px}.h{visibility:hidden}</style>`;
   const page = (n) => `<!doctype html><meta charset="utf-8">${style}<div class="c"><div class="${n === 0 ? '' : 'h'}">${icon}<h1>${esc(end.title)}</h1></div><div class="${n === 1 ? '' : 'h'}"><p>${esc(end.line)}</p>${end.small ? `<div class="s">${esc(end.small)}</div>` : ''}<span class="u">${esc(end.link)}</span></div></div>`;
   return [page(0), page(1)];
@@ -163,12 +163,14 @@ export async function joinClip({ scenes, pages, cuts, wav, out, shape, backdrop,
   for (const p of pages) {
     const start = p.i < n ? cuts[p.i].start : cuts.at(-1).end;
     const stop = p.i < n ? cuts[p.i].end : total;
-    const from = (start + (p.i === 0 && p.k === 0 ? 60 : 180) + p.k * 130) / 1000;
+    // The first words are there from the first picture on: a feed shows that one before the clip plays.
+    const first = p.i === 0;
+    const from = first ? 0 : (start + 180 + p.k * 130) / 1000;
     const to = (stop - (p.i < n ? 60 : 0)) / 1000;
     inputs.push('-loop', '1', '-t', String(total / 1000), '-i', p.out);
     const leave = p.i < n ? `,fade=t=out:st=${(to - 0.16).toFixed(3)}:d=0.16:alpha=1` : '';
-    graph.push(`[${input}:v]format=rgba,fade=t=in:st=${from.toFixed(3)}:d=0.22:alpha=1${leave}[t${input}]`);
-    const rise = `'if(lt(t,${from.toFixed(3)}),46,46*pow(1-min((t-${from.toFixed(3)})/0.42,1),3))'`;
+    graph.push(`[${input}:v]format=rgba${first ? '' : `,fade=t=in:st=${from.toFixed(3)}:d=0.22:alpha=1`}${leave}[t${input}]`);
+    const rise = first ? 0 : `'if(lt(t,${from.toFixed(3)}),46,46*pow(1-min((t-${from.toFixed(3)})/0.42,1),3))'`;
     graph.push(`[${video}][t${input}]overlay=x=0:y=${rise}:enable='between(t,${from.toFixed(3)},${to.toFixed(3)})'[o${input}]`);
     video = `o${input}`;
     input++;
