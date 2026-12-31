@@ -1,0 +1,29 @@
+name: Apple release, plan
+description: Reads "apple" in .release.json, names missing secrets, asks App Store Connect whether the version can go in, and picks the build number. For .github/workflows/apple-release.yml.
+inputs:
+  release: { description: "The channel action's release output", required: true }
+  testers: { description: "The channel action's testers output", default: 'false' }
+  version: { description: X.Y.Z, default: '' }
+  prefix: { description: The tag prefix, default: '' }
+outputs:
+  builder: { description: xcode-cloud or github, value: "${{ steps.plan.outputs.builder }}" }
+  archives: { description: What GitHub has to archive, value: "${{ steps.plan.outputs.archives }}" }
+  github-release: { description: "'true' when the app wants a GitHub release too", value: "${{ steps.plan.outputs.github-release }}" }
+  missing: { description: Names of secrets this repository still needs, value: "${{ steps.plan.outputs.missing }}" }
+  build: { description: The build number of every platform, value: "${{ steps.ask.outputs.build }}" }
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env: { RELEASE: "${{ inputs.release }}", TESTERS: "${{ inputs.testers }}", VERSION: "${{ inputs.version }}", PREFIX: "${{ inputs.prefix }}" }
+      run: node "$GITHUB_ACTION_PATH/../plan.mjs"
+    - id: ask
+      name: App Store Connect takes this version
+      if: inputs.release == 'true'
+      shell: bash
+      env: { VERSION: "${{ inputs.version }}", TESTERS: "${{ inputs.testers }}", PREFIX: "${{ inputs.prefix }}", BUILDER: "${{ steps.plan.outputs.builder }}" }
+      run: |
+        more=(); [ "$TESTERS" != true ] || more+=(--testflight-only)
+        node "$GITHUB_ACTION_PATH/../submit.mjs" check --version "$VERSION" --prefix "$PREFIX" "${more[@]}"
+        [ "$BUILDER" != github ] || echo "build=$(node "$GITHUB_ACTION_PATH/../submit.mjs" number --prefix "$PREFIX")" | tee -a "$GITHUB_OUTPUT"

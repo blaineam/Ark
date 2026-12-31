@@ -23,6 +23,9 @@ const PAID = /\b(pro (?:version|plan|features?)|premium|paid (?:version|features
 const CUSTOMER = /^(whats_new|promotional_text|description|subtitle|keywords|name|iap|purchase|subscription)/;
 const NOT_APPLE = /_(windows|android|play|linux|microsoft)$/;
 
+/** The name of another platform in Apple text, or null. */
+export const otherPlatform = (text) => [...String(text ?? '').matchAll(new RegExp(OTHERS.source, 'gi'))].find((x) => !/^windows$/i.test(x[0]) || WINDOWS.test(x[0]))?.[0] ?? null;
+
 export function parts(name, text) {
   if (!/\.md$/.test(name)) return [{ part: '', text }];
   const out = []; let cur = null;

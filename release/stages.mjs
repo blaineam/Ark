@@ -16,7 +16,7 @@
 // full run yet, this starts one (workflow_dispatch, scope=full) and waits for it.
 import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { STAGES, forPrefix } from './config.mjs';
+import { STAGES, forPrefix, stagesOf } from './config.mjs';
 
 const glob = (p) => new RegExp(`^${String(p).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
 const FULL = /^full run\b/i;
@@ -80,8 +80,12 @@ export async function main(env = process.env, fetch = globalThis.fetch, sleep = 
   const tag = env.TAG;
   // The commit under the tag, which is not always the one this run started from (a run by hand names its tag).
   const { sha } = await api(`/commits/${encodeURIComponent(`tags/${tag}`)}`).catch((e) => { throw e.status === 404 || e.status === 422 ? new Error(`there is no tag ${tag}`) : e; });
-  const file = await api(`/contents/.release.json?ref=${sha}`).catch((e) => { if (e.status === 404) return null; throw e; });
-  const cfg = forPrefix(file ? JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')) : {}, env.PREFIX);
+  const read = async (path) => {
+    const file = await api(`/contents/${path}?ref=${sha}`).catch((e) => { if (e.status === 404) return null; throw e; });
+    return file && JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
+  };
+  const cfg = forPrefix(await read('.release.json') ?? {}, env.PREFIX);
+  cfg.stages = stagesOf(cfg, cfg.stages === 'pipeline' ? await read('.github/pipeline.json') : null);
   let line = [];
   const runsOf = async () => {
     for (let tries = 0; ; tries++) {

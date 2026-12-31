@@ -57,6 +57,8 @@ A test workflow that can test only what changed takes the input `scope` (`change
 `Full run …` when everything ran. Anything else doesn't count, and a missing full run is started at the tag. `always` marks
 a workflow that has no partial mode. A sentence in place of a list is printed with every release.
 
+An app on the shared pipeline says only `"stages": "pipeline"`: its `.github/pipeline.json` names the rest.
+
 ## Versions
 
 Semantic versioning, read from the changelog: under the unreleased heading a fix makes a patch, something new a minor, a
@@ -80,7 +82,43 @@ may mention nothing paid when the app is free there (`"playIsFree": true`).
 `store-pictures/` holds finished pictures. `store-pictures.mjs approved` is true only when the folder is exactly what was
 looked at and approved. Otherwise the stores keep what they have, and an rc never sends any.
 
-## On the Mac
+## The App Store
+
+One workflow for every Apple app. The app calls it for its tags:
+
+```yaml
+jobs:
+  apple:
+    permissions: { contents: write, actions: write }
+    uses: blaineam/ark/.github/workflows/apple-release.yml@<commit>
+    secrets:
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}                          # only when GitHub builds it
+      MILLER_SUITE_REGISTRY_B64: ${{ secrets.MILLER_SUITE_REGISTRY_B64 }}  # only with "suite"
+```
+
+`"apple"` in `.release.json` says what the app is; `apple/plan.mjs` lists every key. The order is always the same:
+
+1. **check**, on Linux: the tag, every stage on that commit, the secrets, the store text, and whether App Store Connect takes the
+   version. A rejected version stops here, because its answer to App Review goes first.
+2. **archive** and **upload**, on GitHub's Macs, all platforms or none. An app with `"builder": "xcode-cloud"` skips both: the
+   release takes the build that Xcode Cloud made of the tagged commit.
+3. **submit**: an rc ends on TestFlight. A plain tag goes to App Review with its What's New in every language the store page has.
+4. **next**: main moves on to the next version.
+
+The price and a version's own release setting stay as they are. `"manualRelease": true` keeps an approved version waiting for a person.
+
+Signing is Xcode's cloud-managed signing with the App Store Connect key, so no certificate or profile is stored anywhere. The
+owner gives a repository its secrets with `apple/set-secrets.sh`, from their own files. Without them the check names what is missing.
+
+## On your own devices
+
+`./try.sh` in an app's folder builds what is there now and puts it on the connected devices and the Mac. `./try.sh ios` takes one
+kind, `--device NAME` one device, `--list` only shows them. It makes a development build and can't release anything.
+
+## With Rocket
 
 `rocket ship <App>` reads the version tag on the commit that is checked out: an rc goes to TestFlight (and with `--aab` to
 Play's closed test), a plain tag to App Review (with `--aab` Play production, with `--zip` the Microsoft Store).

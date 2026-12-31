@@ -162,3 +162,15 @@ test('Apple text names no other platform; Play text names nothing paid when the 
   assert.equal(play('## full_description\nGo premium\n', false), 0);
   assert.equal(parts('a.txt', 'x')[0].part, '');
 });
+
+test('an app that never had a tag starts from its changelog, never below its files', () => {
+  const next = (now, log) => {
+    const d = mkdtempSync(join(tmpdir(), 'untagged-'));
+    writeFileSync(join(d, '.release.json'), JSON.stringify({ versions: [{ file: 'v.txt', match: '^([\\d.]+)' }] }));
+    writeFileSync(join(d, 'v.txt'), now); if (log) writeFileSync(join(d, 'CHANGELOG.md'), log);
+    return main(['next', '--dir', d]);
+  };
+  assert.equal(next('1.4.2', '## Unreleased\n### Fixed\n- a\n\n## 1.3.3\n- b\n'), '1.4.2');
+  assert.equal(next('1.4.2', '## Unreleased\n### Added\n- a\n\n## 1.4.2\n- b\n'), '1.5.0');
+  assert.equal(next('1.1.0', null), '1.1.0');
+});

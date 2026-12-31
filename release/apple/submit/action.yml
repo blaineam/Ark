@@ -1,0 +1,19 @@
+name: Apple release, TestFlight or App Review
+description: Waits until Apple has processed the build of the tagged commit. A tester tag ends there, on TestFlight. A plain tag sends the version to App Review with its What's New. Needs a full checkout and the App Store Connect key in the environment.
+inputs:
+  tag: { description: The release tag, required: true }
+  version: { description: X.Y.Z, required: true }
+  testers: { description: "The channel action's testers output", required: true }
+  prefix: { description: The tag prefix, default: '' }
+  builder: { description: xcode-cloud or github, required: true }
+  build: { description: "The number GitHub built with, for the github builder", default: '' }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: { TAG: "${{ inputs.tag }}", VERSION: "${{ inputs.version }}", TESTERS: "${{ inputs.testers }}", PREFIX: "${{ inputs.prefix }}", BUILDER: "${{ inputs.builder }}", BUILD: "${{ inputs.build }}" }
+      run: |
+        args=(--version "$VERSION" --tag "$TAG" --prefix "$PREFIX" --commit "$(git rev-parse HEAD)")
+        [ "$BUILDER" != github ] || args+=(--build-number "$BUILD")
+        [ "$TESTERS" != true ] || args+=(--testflight-only)
+        node "$GITHUB_ACTION_PATH/../submit.mjs" ship "${args[@]}"

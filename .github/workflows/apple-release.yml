@@ -1,0 +1,153 @@
+# The App Store release of one app, for every app: the tag decides. vX.Y.Z-rc.N ends on TestFlight, vX.Y.Z goes to App Review.
+#
+#   check    the tag, every test stage in full on its commit, the secrets, the store text and App Store Connect. On Linux.
+#   archive  only for apps GitHub builds: sign and export each platform on GitHub's Macs
+#   upload   all platforms or none
+#   submit   waits for Apple, then TestFlight or App Review. Apps on Xcode Cloud start here, with the build of the tagged commit.
+#   next     after a plain tag: main moves on to the next version
+#
+# Started without a tag it sends nothing: "archive: true" then proves on a Mac that the app builds, unsigned.
+# How an app calls it: release/README.md.
+name: apple-release
+on:
+  workflow_call:
+    inputs:
+      prefix: { type: string, default: v }
+      archive: { type: boolean, default: false, description: 'Without a tag: archive unsigned, to prove it builds' }
+      runner: { type: string, default: xcode-27 }
+    secrets:
+      ASC_KEY_P8_BASE64: { required: false }
+      ASC_KEY_ID: { required: false }
+      ASC_ISSUER_ID: { required: false }
+      APPLE_TEAM_ID: { required: false }
+      MILLER_SUITE_REGISTRY_B64: { required: false }
+      PREPARE_SECRET: { required: false, description: One more secret for the app's own prepare step }
+
+permissions: {}
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions: { contents: read, actions: write }
+    outputs:
+      release: ${{ steps.channel.outputs.release }}
+      production: ${{ steps.channel.outputs.production }}
+      testers: ${{ steps.channel.outputs.testers }}
+      tag: ${{ steps.channel.outputs.tag }}
+      version: ${{ steps.channel.outputs.core }}
+      builder: ${{ steps.plan.outputs.builder }}
+      archives: ${{ steps.plan.outputs.archives }}
+      build: ${{ steps.plan.outputs.build }}
+      github-release: ${{ steps.plan.outputs.github-release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: channel
+        uses: $/release
+        with: { prefix: "${{ inputs.prefix }}" }
+      - name: Store text
+        uses: $/release/text
+      - id: plan
+        uses: $/release/apple/plan
+        with:
+          release: ${{ steps.channel.outputs.release }}
+          testers: ${{ steps.channel.outputs.testers }}
+          version: ${{ steps.channel.outputs.core }}
+          prefix: ${{ inputs.prefix }}
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MILLER_SUITE_REGISTRY_B64: ${{ secrets.MILLER_SUITE_REGISTRY_B64 }}
+
+  archive:
+    name: archive / ${{ matrix.app.name }}
+    needs: [check]
+    if: ${{ needs.check.outputs.archives != '[]' && (needs.check.outputs.release == 'true' || inputs.archive) }}
+    strategy:
+      matrix: { app: "${{ fromJSON(needs.check.outputs.archives) }}" }
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 350
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, submodules: recursive, lfs: true }
+      - uses: $/release/apple/archive
+        with:
+          platform: ${{ matrix.app.platform }}
+          scheme: ${{ matrix.app.scheme }}
+          version: ${{ needs.check.outputs.version }}
+          build: ${{ needs.check.outputs.build }}
+          prefix: ${{ inputs.prefix }}
+        env:
+          # Signed only for a release tag. A run without one never sees the keys.
+          ASC_KEY_P8_BASE64: ${{ needs.check.outputs.release == 'true' && secrets.ASC_KEY_P8_BASE64 || '' }}
+          ASC_KEY_ID: ${{ needs.check.outputs.release == 'true' && secrets.ASC_KEY_ID || '' }}
+          ASC_ISSUER_ID: ${{ needs.check.outputs.release == 'true' && secrets.ASC_ISSUER_ID || '' }}
+          APPLE_TEAM_ID: ${{ needs.check.outputs.release == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          MILLER_SUITE_REGISTRY_B64: ${{ needs.check.outputs.release == 'true' && secrets.MILLER_SUITE_REGISTRY_B64 || '' }}
+          PREPARE_SECRET: ${{ needs.check.outputs.release == 'true' && secrets.PREPARE_SECRET || '' }}
+
+  upload:
+    name: upload
+    needs: [check, archive]
+    if: ${{ needs.check.outputs.release == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    permissions: { contents: read }
+    steps:
+      - uses: $/release/apple/upload
+        with: { platforms: "${{ needs.check.outputs.archives }}" }
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+
+  submit:
+    name: ${{ needs.check.outputs.testers == 'true' && 'TestFlight' || 'App Review' }}
+    needs: [check, archive, upload]
+    # An app on Xcode Cloud has no archive or upload here. For the others both must have passed.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.release == 'true' && (needs.upload.result == 'success' || needs.check.outputs.builder == 'xcode-cloud' && needs.upload.result == 'skipped' && needs.archive.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0, filter: "blob:none" }
+      - uses: $/release/apple/submit
+        with:
+          tag: ${{ needs.check.outputs.tag }}
+          version: ${{ needs.check.outputs.version }}
+          testers: ${{ needs.check.outputs.testers }}
+          prefix: ${{ inputs.prefix }}
+          builder: ${{ needs.check.outputs.builder }}
+          build: ${{ needs.check.outputs.build }}
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+
+  next:
+    name: release notes and next version
+    needs: [check, submit]
+    if: ${{ !cancelled() && needs.submit.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: $/release/notes
+        if: needs.check.outputs.github-release == 'true'
+        with: { version: "${{ needs.check.outputs.version }}", testers: "${{ needs.check.outputs.testers }}", prefix: "${{ inputs.prefix }}" }
+      - name: GitHub release
+        if: needs.check.outputs.github-release == 'true'
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.check.outputs.tag }}", TESTERS: "${{ needs.check.outputs.testers }}", VERSION: "${{ needs.check.outputs.version }}" }
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG has a GitHub release already."; exit 0; fi
+          if [ "$TESTERS" = true ]; then gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md --prerelease --latest=false
+          else gh release create "$TAG" --verify-tag --title "$VERSION" --notes-file release-notes.md; fi
+      - uses: $/release/next
+        with: { version: "${{ needs.check.outputs.version }}", production: "${{ needs.check.outputs.production }}", prefix: "${{ inputs.prefix }}", note: "${{ needs.check.outputs.builder == 'xcode-cloud' && '[ci skip]' || '' }}" }

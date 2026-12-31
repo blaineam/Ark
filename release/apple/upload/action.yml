@@ -1,0 +1,25 @@
+name: Apple release, upload
+description: Uploads the exported builds of every platform to App Store Connect, all of them or none. Needs a Mac and the App Store Connect key in the environment.
+inputs:
+  platforms: { description: "The plan's archives", required: true }
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with: { pattern: apple-*, path: apple-out }
+    - shell: bash
+      env: { PLATFORMS: "${{ inputs.platforms }}" }
+      run: |
+        set -euo pipefail
+        list=$(jq -r '.[] | [.platform, .name] | @tsv' <<<"$PLATFORMS")
+        [ -n "$list" ]
+        built() { find "apple-out/apple-$1" -name '*.ipa' -o -name '*.pkg' 2>/dev/null | head -1; }
+        while IFS=$'\t' read -r platform name; do   # every one of them is here before the first goes up
+          [ -n "$(built "$platform")" ] || { echo "::error title=App Store::there is no signed build for $platform"; exit 1; }
+        done <<<"$list"
+        key="$HOME/.private_keys/AuthKey_$ASC_KEY_ID.p8"; mkdir -p "$(dirname "$key")"; trap 'rm -f "$key"' EXIT
+        (umask 077; printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$key")
+        while IFS=$'\t' read -r platform name; do
+          type=$name; [ "$name" != tvos ] || type=appletvos
+          xcrun altool --upload-app -f "$(built "$platform")" -t "$type" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" </dev/null
+        done <<<"$list"

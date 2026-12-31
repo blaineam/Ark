@@ -162,8 +162,14 @@ export function main(argv) {
   }
   if (cmd === 'next') {
     const file = changelogOf(a.dir, cfg);
-    const since = a.since ?? lastReleased(a.dir, cfg.tagPrefix) ?? (specs.length ? currentVersion(a.dir, specs) : '0.0.0');
-    return nextVersion(file ? readFileSync(file, 'utf8') : '', since).version;
+    const text = file ? readFileSync(file, 'utf8') : '', now = specs.length ? currentVersion(a.dir, specs) : null;
+    const since = a.since ?? lastReleased(a.dir, cfg.tagPrefix);
+    if (since || !now) return nextVersion(text, since ?? '0.0.0').version;
+    // Never released with a tag: the changelog's newest numbered part is what is out, and the files may be ahead of it already.
+    const noted = sections(text).map((s) => s.version).filter((v) => v && compareVersions(v, now) <= 0).sort(compareVersions).pop();
+    if (!noted) return now;
+    const next = nextVersion(text, noted).version;
+    return compareVersions(now, next) > 0 ? now : next;
   }
   throw new Error('usage: version.mjs next | get | set X.Y.Z | after X.Y.Z | notes X.Y.Z | build N...  [--dir D] [--prefix P] [--since X.Y.Z]');
 }

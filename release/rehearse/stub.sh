@@ -22,7 +22,7 @@ case "$name" in
   node|python|python3)
     # A script that talks to a store is an outside call; every other script really runs.
     line="$name $*"
-    if [[ "$line" =~ $REHEARSE_SCRIPTS ]]; then log "$@"; exit 0; fi
+    if [[ "$line" =~ $REHEARSE_SCRIPTS && "$line" != *store-text.mjs* && "$line" != *store-pictures.mjs* ]]; then log "$@"; exit 0; fi
     real "$@" ;;
   gh)
     log gh "$@"

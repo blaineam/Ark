@@ -68,3 +68,14 @@ jobs:
         run: |
           echo "$GOT"
           [ "$GOT" = "production true testers false 1.2.3 none failure" ]
+      # The App Store plan sees the secrets that the calling workflow puts in a step's environment, and names the ones that aren't there.
+      - run: |
+          echo '{ "apple": { "bundleId": "com.example.App", "builder": "github", "project": "App.xcodeproj", "scheme": "App", "suite": true } }' > .release.json
+      - id: apple
+        uses: ./release/apple/plan
+        with: { release: 'false' }
+        env: { ASC_KEY_P8_BASE64: made-up, ASC_KEY_ID: made-up, ASC_ISSUER_ID: made-up, APPLE_TEAM_ID: made-up }
+      - env: { MISSING: "${{ steps.apple.outputs.missing }}", ARCHIVES: "${{ steps.apple.outputs.archives }}" }
+        run: |
+          echo "$MISSING $ARCHIVES"
+          [ "$MISSING" = MILLER_SUITE_REGISTRY_B64 ] && [ "$(jq length <<<"$ARCHIVES")" = 1 ]

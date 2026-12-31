@@ -128,11 +128,24 @@ class Rehearsal:
             # Repos that keep the whole version, rc and all, in the tree: write it the way a release commit would.
             subprocess.run(OFFLINE + ["bash", "-ec", cfg["set_version"].replace("{version}", m.group(1))], cwd=self.work, check=True, capture_output=True)
             subprocess.run(g + ["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false", "commit", "-qam", "version", "--allow-empty"], check=True)
+        if m: self.describe(m.group(1).split("-")[0], g)
         self.sha = subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
         if ref.startswith("refs/tags/"): subprocess.run(g + ["tag", ref[10:]], check=True)
         self.stubs = self.tmp / "stubs"; self.stubs.mkdir()
         for t in TOOLS + list(cfg.get("tools", [])): (self.stubs / t).symlink_to(HERE / "stub.sh")
         self.log = self.tmp / "log"; self.log.touch()
+
+    def describe(self, version, g):
+        """Give the pretend version its notes. Whether the real one has any is asked at the release, not on every push after the last one."""
+        said = json.loads(f.read_text()) if (f := self.work / ".release.json").exists() else {}
+        log = next((p for n in [said.get("changelog"), "CHANGELOG.md", "changelog.txt"] if n and (p := self.work / n).exists()), None)
+        if not log: return
+        md = log.suffix == ".md"; head = f"## {version}\n\n- Rehearsal.\n\n" if md else f"{version}\n----------\n* Rehearsal.\n\n"
+        text = log.read_text()
+        if re.search(rf"(?m)^(##? )?\[?v?{re.escape(version)}\b", text): return
+        at = re.search(r"(?m)^## ", text) if md else re.search(r"(?m)^.+\n-{4,}$", text)
+        log.write_text(text[:at.start()] + head + text[at.start():] if at else text.rstrip() + "\n\n" + head)
+        subprocess.run(g + ["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false", "commit", "-qam", "notes"], check=True)
 
     def close(self): shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -218,6 +231,12 @@ class Rehearsal:
         return rows or [{}]
 
     def call(self, where, job, ctx, depth):
+        if m := re.match(r"(?i)^blaineam/ark/(\.github/workflows/[\w-]+\.yml)@", job["uses"]):
+            # A pipeline shared by the apps: the copy that belongs to this rehearsal is played like one of the app's own.
+            f = RELEASE.parent / m.group(1); sec = job.get("secrets")
+            secrets = ctx["secrets"] if sec == "inherit" else Null({**fill(sec or {}, ctx), "GITHUB_TOKEN": "fake"})
+            if not SENDS.search(re.sub(r"(?m)^\s*#.*$", "", f.read_text())): self.notes.append(f"{where}: {f.name} only tests or builds, counted as passed"); return "success", {}
+            return self.workflow(f, inputs=fill(job.get("with") or {}, ctx), secrets=secrets, depth=depth + 1, label=where)
         uses = job["uses"].replace("$/", "./")
         if not uses.startswith("./"):
             self.effect(where, f"calls {uses}"); return "success", {}
@@ -274,7 +293,7 @@ class Rehearsal:
 
     def action(self, at, s, ctx, env, temp):
         uses, given = s["uses"].replace("$/", "./"), fill(s.get("with") or {}, ctx)
-        if m := re.match(r"(?i)^blaineam/ark/release((?:/[\w-]+)?)(@|$)", uses): return self.composite(at, RELEASE / m.group(1).strip("/") / "action.yml", given, ctx, env, temp)
+        if m := re.match(r"(?i)^(?:blaineam/ark|\$)/release((?:/[\w-]+)*)(@|$)", s["uses"]): return self.composite(at, RELEASE / m.group(1).strip("/") / "action.yml", given, ctx, env, temp)
         if uses.startswith("./"):
             p = self.work / uses
             f = next((p / n for n in ("action.yml", "action.yaml") if (p / n).exists()), None)
@@ -413,7 +432,7 @@ def classify(effects, dests, ignore):
     return got, unknown
 
 
-IGNORE = [r"^gh release (view|list|download)\b", r"^gh api (?!.*(-X|--method) ?(POST|PATCH|PUT|DELETE))(?!.* -[fF] )", r"^gh (run|attestation) ", r"^(apt-get|brew|sudo|npm (ci|install)|cargo|bundle (install|config)|docker (run|build))\b",
+IGNORE = [r"^\S*/apple/(\w+/../)?submit\.mjs (check|number)\b", r"^gh release (view|list|download)\b", r"^gh api (?!.*(-X|--method) ?(POST|PATCH|PUT|DELETE))(?!.* -[fF] )", r"^gh (run|attestation) ", r"^(apt-get|brew|sudo|npm (ci|install)|cargo|bundle (install|config)|docker (run|build))\b",
           r"^(curl|wget)\b(?!.*(-X ?(POST|PUT|PATCH|DELETE)|--request|--data|-d |-F |--form|-T |--upload-file))", r"^python3? -m pip\b", r"^git clone\b", r"^apksigner verify\b", r"^npx --yes [\w@./-]+ --version\b",
           r"^npm audit\b", r"^xcrun simctl\b", r"^(node )?--check \S+$"]
 
@@ -421,11 +440,23 @@ IGNORE = [r"^gh release (view|list|download)\b", r"^gh api (?!.*(-X|--method) ?(
 STAGES = ["lint", "build", "unit", "qa", "e2e", "cross-device"]
 
 
+def stages_of(repo, cfg, prefix):
+    """The stages of one product. "pipeline" stands for the app's own .github/pipeline.json; None while it has none."""
+    stages = {**cfg, **cfg.get("products", {}).get(prefix, {})}.get("stages") or {}
+    if stages != "pipeline": return stages
+    p = Path(repo) / ".github/pipeline.json"
+    if not p.exists(): return None
+    said = json.loads(p.read_text())
+    of = lambda st: said.get("builds" if st == "build" else st)
+    return {st: of(st) if isinstance(of(st), str) else [{"workflow": "pipeline.yml", "jobs": f"* / {st} / *"}] if of(st) else None for st in STAGES}
+
+
 def check_stages(repo, prefix):
     """.release.json names a real, startable workflow for each stage, or says why there is none."""
     f = Path(repo) / ".release.json"
     if not f.exists(): return ["there is no .release.json, so nothing says which stages must pass before a release"]
-    cfg = json.loads(f.read_text()); stages = {**cfg, **cfg.get("products", {}).get(prefix, {})}.get("stages") or {}
+    stages = stages_of(repo, json.loads(f.read_text()), prefix)
+    if stages is None: print(f"· {prefix}: no test pipeline yet (.github/pipeline.json), so no tag can release anything until it is there"); return []
     bad = [f".release.json: unknown stage {s}" for s in stages if s not in STAGES] + [f".release.json says nothing about {s}" for s in STAGES if not stages.get(s)]
     for stage, checks in stages.items():
         for c in checks if isinstance(checks, list) else []:
@@ -494,7 +525,7 @@ def check(repo, cfg, verbose=False):
                 for f in r.failures: print(f"  ! {f}")
         # The test workflows, started in full at the tag, only test.
         rel = json.loads(f.read_text()) if (f := Path(repo) / ".release.json").exists() else {}
-        stages = {**rel, **rel.get("products", {}).get(prefix, {})}.get("stages") or {}
+        stages = stages_of(repo, rel, prefix) or {}
         # A stage that runs inside the release itself: break its job, and nothing may go out.
         for where in sorted({c["inside"] for v2 in stages.values() if isinstance(v2, list) for c in v2 if "inside" in c}):
             for t in ("-rc.1", ""):
