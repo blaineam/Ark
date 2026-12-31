@@ -1194,7 +1194,7 @@ async function securityView() {
       : a.status === 'green' ? '<span class="muted">Nothing that matters is open.</span>' : a.status === 'unknown' ? `<span class="muted">Nothing bad is known, but no current result for: ${esc(weak.join(', '))}.</span>` : '<span class="muted">A check found something small.</span>';
     return `<article class="qa-card ${s.k}"><header><span class="appicon-wrap">${icon(a.icon)}</span><div><h3>${a.link ? `<a href="#/app/${encodeURIComponent(a.link)}">${esc(a.name)}</a>` : esc(a.name)}</h3></div><span class="qa-badge ${s.k}"><i aria-hidden="true">${s.icon}</i>${s.label}</span></header>
       <div>${line}</div>
-      <details><summary>Checks and dates${a.open.length ? ` · ${big.length} open${small ? `, ${small} small` : ''}` : ''}</summary><table class="sec-t"><tbody>${Object.keys(d.checkNames).map((k) => check(k, a.checks[k])).join('')}</tbody></table>
+      <details><summary>Checks and dates${a.open.length ? ` · ${[big.length && `${big.length} open`, small && `${small} small`].filter(Boolean).join(', ')}` : ''}</summary><table class="sec-t"><tbody>${Object.keys(d.checkNames).map((k) => check(k, a.checks[k])).join('')}</tbody></table>
         ${a.open.length ? `<h4>Open</h4><ul class="sec-l">${[...big, ...a.open.filter((f) => !big.includes(f))].map(finding).join('')}</ul>` : ''}${a.fixed.length ? `<h4>Fixed</h4><ul class="sec-l">${a.fixed.map((f) => `<li>${esc(f.title)}<div class="muted small">${f.at ? `${esc(day(f.at))}. ` : ''}${esc(f.proof)}</div></li>`).join('')}</ul>` : ''}</details></article>`;
   };
   const group = (title, list) => (list.length ? `<h2 class="sec-h">${title}</h2><div class="qa-grid sec-grid">${list.map(card).join('')}</div>` : '');
