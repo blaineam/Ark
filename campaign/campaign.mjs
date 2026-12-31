@@ -93,7 +93,7 @@ async function make() {
 
 /** Writes the finished campaign and its one page to look at. */
 async function finish(out, campaign, plan, made) {
-  const finished = { ...campaign, slug: plan.slug, gates: Object.fromEntries([...new Set(campaign.posts.flatMap((p) => p.platforms))].map((p) => [p, plan.platforms[p]])), cadence: plan.cadence, accounts: plan.accounts, madeForKids: plan.madeForKids, made };
+  const finished = { ...campaign, slug: plan.slug, gates: Object.fromEntries([...new Set(campaign.posts.flatMap((p) => p.platforms))].map((p) => [p, plan.platforms[p]])), cadence: plan.cadence, accounts: plan.accounts, madeForKids: plan.madeForKids, youtubeCategory: plan.youtubeCategory, made };
   // What a yes is given to: the words, the order, the networks and the exact files. Change any of it and it needs a new yes.
   const files = {};
   for (const f of Object.values(made).flatMap((m) => Object.values(m).flatMap((s) => [s.file, ...s.stills]))) files[f] = createHash('sha256').update(await readFile(join(out, f))).digest('hex');
