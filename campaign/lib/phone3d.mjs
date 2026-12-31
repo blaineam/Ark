@@ -79,7 +79,7 @@ gl_Position=vec4(q.x/canvas.x*2.0-w,w-q.y/canvas.y*2.0,2.0*(1000.0-p.z)*0.00055-
 vec3 n=turn*normal;vN=vec3(n.x,-n.y,n.z);vEye=vec3(-p.x,p.y,lens-p.z);vUV=uv;vShade=mats.y;vMat=mats.x*255.0;}\`;
 const FS=\`#version 300 es
 precision highp float;precision highp int;
-${look}
+\`+${JSON.stringify(look).replace(/</g, '\\u003c')}+\`
 in vec3 vN;in vec3 vEye;in vec2 vUV;in float vShade;flat in float vMat;out vec4 frag;uniform sampler2D shot;uniform vec2 cover;uniform mat2 way;uniform vec3 metal;uniform float gloss,glare;
 void main(){StudioLook k;k.metal=metal;k.back=metal;k.ring=metal;k.band=metal;k.gloss=gloss;k.reflect=glare;frag=studioShade(vMat,vN,vEye,vUV,vShade,texture(shot,way*(vUV-0.5)*cover+0.5).rgb,k);}\`;
 const pr=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(h));gl.attachShader(pr,h)}
@@ -124,7 +124,8 @@ export async function drawShot({ scenes, cuts, hold, plan, shape, size, shotDir,
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setContent(html);
-    await page.evaluate(() => window.ready).catch((e) => { throw new Error(errors[0] ?? e.message); });
+    await page.evaluate(() => window.ready);
+    if (errors.length) throw new Error(`the 3D phone could not be set up: ${errors[0]}`);
     const frame = async (ms) => {
       await page.evaluate((l) => window.draw(l), phonesAt(ms, scenes, cuts, shape).map((x) => ({ screen: where[x.scene][x.slot] ?? where[x.scene][0], pose: x.pose })));
       return page.screenshot({ type: 'jpeg', quality: 96 });

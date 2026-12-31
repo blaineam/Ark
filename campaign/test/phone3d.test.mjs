@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FRAME, is3d, phonesAt, restOf } from '../lib/phone3d.mjs';
+import { Script } from 'node:vm';
+import { FRAME, is3d, phonesAt, restOf, shotPage } from '../lib/phone3d.mjs';
 import { shotsOf } from '../lib/clip.mjs';
 
 const shot = { src: 'a.jpg', frame: FRAME };
@@ -43,3 +44,8 @@ test('nothing jumps between two pictures, cuts included', () => {
 });
 
 test('every 3D look has a place for its phones', () => { for (const l of ['phone', 'phones', 'phone-wide']) assert.ok(restOf(l, 'tall').length); });
+
+test('the page it draws with is sound, whatever is in the light\'s own notes', () => {
+  const html = shotPage({ width: 1080, height: 1350, background: '#000', look: '// `shot` is ${the} screenshot </script>\nfloat a() { return 1.0; }', model: { vertexCount: 1, indexCount: 3, screenAspect: 0.46, unit: 0.01 }, bin: 'AAAA', screens: [] });
+  assert.doesNotThrow(() => new Script(html.split('<script>')[1].split('</script>')[0]));
+});
