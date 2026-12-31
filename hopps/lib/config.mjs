@@ -127,6 +127,9 @@ export const DEFAULTS = {
     // report (numbers, fixed words, places in your own code), never the report's text. lib/crash-facts.mjs
     unattendedCrashFixes: false,
   },
+  // The sales loop (lib/growth.mjs). Off, it measures and ranks but starts nothing. hold: a reason that
+  // keeps every new test waiting (a wave of releases, say); tests already running are still read.
+  growth: { enabled: false, hold: null },
   // crashes.inAppPrefixes: { "MyApp": ["org.example.shared."] } — extra Java/Kotlin packages that count as the app's own code.
   crashes: { inAppPrefixes: {} },
   // Ad-hoc installs on your own devices (lib/adhoc.mjs) for apps that skip the App Store/TestFlight:

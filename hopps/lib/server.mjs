@@ -693,6 +693,15 @@ route('GET', '/api/income', async ({ q }) => {
   };
 });
 
+// ---- the sales loop --------------------------------------------------------------------------------
+route('GET', '/api/growth', async () => {
+  const g = await import('./growth.mjs'), cfg = await loadConfig(), apps = await visibleApps();
+  return { enabled: cfg.growth.enabled === true, hold: cfg.growth.hold || null, steps: Object.fromEntries(Object.entries(g.STEPS).map(([k, v]) => [k, v.label])), baseline: g.baseline(apps), rank: g.rank(apps), tests: g.tests().map((t) => ({ ...t, blocked: t.state === 'proposed' ? g.blocked(t, { cfg }) : null })), work: g.work(cfg) };
+});
+// Not a mesh route: only you, on the Mac that runs the loop, can say you have seen something.
+route('POST', '/api/growth/:id/seen', async ({ params }) => (await import('./growth.mjs')).seen(decodeURIComponent(params.id)));
+route('POST', '/api/growth/:id/drop', async ({ params }) => (await import('./growth.mjs')).drop(decodeURIComponent(params.id), 'dropped on the dashboard'));
+
 // ---- Organizer sweep (Xcode's crash cache) ---------------------------------------------------------
 route('GET', '/api/organizer-sweep', async () => (await import('./sweep-schedule.mjs')).status());
 route('POST', '/api/organizer-sweep', async ({ body }) => {

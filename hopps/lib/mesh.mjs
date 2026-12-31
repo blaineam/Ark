@@ -276,6 +276,7 @@ export const WORKER_ROUTES = [
   /^\/api\/plans\/[^/]+\/fix$/, /^\/api\/insights\/[^/]+\/act$/,
   /^\/api\/crashes\/[^/]+\/(fix|status|triage)$/,
   /^\/api\/adhoc\/(device|build)\//, /^\/api\/adhoc\/apps$/, // builds + project files live on the Mac
+  /^\/api\/growth$/, // the sales loop's tests live on the worker
   /^\/api\/organizer-sweep$/, // Organizer sweep: needs Xcode on the Mac
 ];
 

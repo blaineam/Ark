@@ -97,6 +97,16 @@ CREATE TABLE IF NOT EXISTS crashes (
   created TEXT NOT NULL, updated TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS crashes_app ON crashes (app, status, last_seen);
+-- The sales loop's tests and its log (lib/growth.mjs). design and result are JSON. Kept on this node:
+-- a mesh peer can't add a test or mark one as seen.
+CREATE TABLE IF NOT EXISTS growth_tests (
+  id TEXT PRIMARY KEY, app TEXT NOT NULL, step TEXT NOT NULL, lever TEXT NOT NULL, method TEXT NOT NULL,
+  idea TEXT NOT NULL, original TEXT, version TEXT,
+  state TEXT NOT NULL DEFAULT 'proposed', -- proposed | ready | running | kept | put_back | no_proof | stopped | void | dropped
+  seen_at TEXT, started TEXT, ends TEXT, decided TEXT,
+  design TEXT, result TEXT, learned TEXT, restored_at TEXT,
+  created TEXT NOT NULL, updated TEXT NOT NULL
+);
 -- Web Push subscriptions (lib/notify.mjs). Removal is a soft delete so it replicates.
 CREATE TABLE IF NOT EXISTS push_subs (
   endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, name TEXT, ua TEXT,

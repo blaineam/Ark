@@ -141,6 +141,15 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
   or estimated from opted-in installs ÷ downloads) and an ≈ all-users estimate, downloads, installs vs deletions,
   sessions per device-day, subscribers and paying users — App Store analytics only ever describe people who
   opted in; downloads, purchases, subscriptions and everything on Google Play count everyone.
+- **📈 Sales loop** (`lib/growth.mjs`, off until `hopps growth on`): where the most buyers are lost, one change at
+  a time. It reads two steps from what the stores already report, *seen → downloaded* and *downloaded → paid*,
+  ranks apps by money lost, and says when an app has too few visitors for any test. A test's length is fixed
+  before it starts (whole weeks, 2 to 13). A before/after result is corrected by the apps nobody touched in the
+  same weeks; without any, it asks for twice the evidence. Only clear harm, or three 1–2★ reviews, ends one
+  early. **No proof means the original comes back.** Prices, plans, free limits, discounts and ads are refused as
+  tests, new pictures and text wait for your *I've seen it*, and a price change voids a running test. Hopps
+  changes nothing itself: `hopps growth work` lists what the release pipeline should build, show, read or put
+  back. The weekly report in `Hopps Reports/Growth/` holds sales figures, so keep it private.
 - **💵 Income**: MRR and ARR from today's App Store subscriptions, a month-by-month forecast of developer proceeds
   from today's subscribers (renewals on their anniversaries, trial conversions, billing-retry recovery, churn
   from observed renewal and conversion rates shrunk towards conservative priors), per app and per plan, with the
@@ -516,6 +525,7 @@ hopps jobs                hopps approve <id>      hopps reject <id>      hopps d
 hopps password            hopps mesh [token|add|remove|status]
 hopps custom-report "<name>" [--year=YYYY]
 hopps report [range] [--out=file.pdf]
+hopps growth [baseline|rank|report|work|propose|…]   (hopps help)
 hopps organizer-sweep [--force] [--only=<bundleId>:<platform>,…]
 ```
 
@@ -530,6 +540,7 @@ lib/metrics.mjs           cross-store metric definitions (downloads = ASC + Play
 lib/userbase.mjs          Users page queries (opt-in share, ≈ all users)
 lib/subscriptions.mjs     subscription snapshot/event parsing, rates, the income forecast
 lib/organizer-sweep.mjs   drives Xcode Organizer so its crash cache refreshes; lib/sweep-schedule.mjs decides when
+lib/growth.mjs            the sales loop; lib/growth-stats.mjs has its arithmetic
 lib/insights.mjs          rule checks + the AI-digest snapshot
 lib/jobs.mjs              triage / fix / reply / digest queue, risk scoring, ship
 lib/claude.mjs            sandboxed headless Claude Code

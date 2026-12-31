@@ -142,6 +142,21 @@ export async function start() {
     setTimeout(sweepTick, 3 * 60_000);
     setInterval(sweepTick, 60_000);
   }
+  // The sales loop: once a day, read the running tests; once a week, save its private report.
+  if (mesh.capabilities().worker) {
+    const growthTick = async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      if (kvGet('growth-day') === today) return;
+      try {
+        const g = await import('./growth.mjs'), cfg = await loadConfig(), apps = (await loadApps(cfg)).filter((a) => !a.ignore && a.name !== 'Archived');
+        for (const line of g.tick(cfg, apps, { today })) log('growth', line);
+        if (!kvGet('growth-report') || Date.now() - Date.parse(kvGet('growth-report')) > 6.5 * 86400_000) { log('growth', `report saved: ${await g.writeReport(cfg, apps, { today })}`); kvSet('growth-report', today); }
+        kvSet('growth-day', today);
+      } catch (e) { log('growth', e.message); }
+    };
+    setTimeout(growthTick, 5 * 60_000);
+    setInterval(growthTick, 60 * 60_000);
+  }
   // QA runs when a release is getting ready or the toolchain changes — never on a clock.
   if (mesh.capabilities().worker) {
     const qaCheck = async () => (await import('./qa.mjs')).schedule(await loadConfig()).catch((e) => log('qa', e.message));

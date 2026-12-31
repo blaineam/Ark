@@ -301,6 +301,11 @@ ${c.bold('usage')}: hopps <command>
   mesh [sub]           token | add <name> <url> | remove <name> | (status)
   custom-report <name> run a configured yearly report now (--year=YYYY)
   organizer-sweep      refresh Xcode Organizer's App Store crash cache (--force, --only=<bundleId>:<platform>,…)
+  growth [sub]         the sales loop: (status) | baseline | rank | report | work | tick
+                       propose <app> <step> <lever> "<change>" [--method=page-test] [--was="…"] [--version=X]
+                       version <id> <X> | started <id> | seen <id> | drop <id> | restored <id>
+                       result <id> <better|worse|inconclusive> [--lift=12] [--confidence=94]
+                       on | off | hold "<why>" | resume          (--json for machines)
   report [range]       save a PDF report (7d 30d 90d 6m 1y mtd lm qtd lq ytd ly all; default lm)
                        --out=<file.pdf>; monthly + quarterly ones are saved automatically
 `;
@@ -395,6 +400,36 @@ switch (cmd) {
     const out = flags.out || join(reportsDir(cfg), r.from.slice(0, 4), `Hopps ${r.label.replace(/[^\w -]/g, '')} (${r.from} to ${r.to}).pdf`);
     ok(`report saved: ${await writeReport(cfg, r.key, out)}`);
     info('(needs the daemon running — `hopps install` — since Chrome prints the live report page)');
+    break;
+  }
+  case 'growth': {
+    open();
+    const g = await import('./lib/growth.mjs');
+    const cfg = await loadConfig();
+    const list = (await loadApps(cfg)).filter((a) => !a.ignore && a.name !== 'Archived');
+    const [sub, a, b, d, e] = pos;
+    const show = (x, text) => console.log(flags.json ? JSON.stringify(x, null, 2) : text ?? JSON.stringify(x, null, 2));
+    const save = async (growth, m) => { cfg.growth = { ...cfg.growth, ...growth }; await saveConfig(cfg); ok(m); };
+    try {
+      if (!sub) show({ ...cfg.growth, tests: g.tests() }, `${tag} sales loop ${cfg.growth.enabled ? (cfg.growth.hold ? c.yellow(`on hold: ${cfg.growth.hold}`) : c.green('on')) : c.dim('off (it measures, and starts nothing)')}\n${g.tests().map((t) => `  ${t.id.padEnd(22)} ${t.state.padEnd(9)} ${t.idea}${t.learned ? `\n${' '.repeat(35)}${t.learned}` : t.state === 'proposed' && g.blocked(t, { cfg }) ? c.dim(`\n${' '.repeat(35)}waits: ${g.blocked(t, { cfg })}`) : ''}`).join('\n') || '  no tests yet'}`);
+      else if (sub === 'baseline') show(g.baseline(list), g.markdown(cfg, list));
+      else if (sub === 'rank') show(g.rank(list));
+      else if (sub === 'report') ok(`saved: ${await g.writeReport(cfg, list)}`);
+      else if (sub === 'work') show(g.work(cfg), g.work(cfg).map((w) => `  ${w.do.padEnd(9)} ${w.app}: ${w.change} (${w.id})`).join('\n') || '  nothing to do');
+      else if (sub === 'tick') show(g.tick(cfg, list));
+      else if (sub === 'propose') show(g.propose({ app: a, step: b, lever: d, idea: e, method: flags.method, original: flags.was || null, version: flags.version || null }, list));
+      else if (sub === 'version') show(g.ride(a, b));
+      else if (sub === 'started') { const why = g.blocked(g.test(a) || {}, { cfg }); if (why) throw new Error(`can't start: ${why}`); show(g.begin(a)); }
+      else if (sub === 'seen') show(g.seen(a));
+      else if (sub === 'drop') show(g.drop(a, b));
+      else if (sub === 'restored') show(g.restored(a));
+      else if (sub === 'result') show(g.record(a, { outcome: b, lift: flags.lift != null ? Number(flags.lift) : null, confidence: flags.confidence != null ? Number(flags.confidence) : null }));
+      else if (sub === 'on') await save({ enabled: true }, 'the sales loop is on');
+      else if (sub === 'off') await save({ enabled: false }, 'the sales loop is off; it keeps measuring');
+      else if (sub === 'hold') await save({ hold: a || 'on hold' }, `new tests wait: ${a || 'on hold'}`);
+      else if (sub === 'resume') await save({ hold: null }, 'new tests may start again');
+      else throw new Error(`unknown: hopps growth ${sub}`);
+    } catch (x) { err(x.message); process.exit(2); }
     break;
   }
   case 'organizer-sweep': {
