@@ -68,7 +68,7 @@ const metalOf = (color) => ({ silver: '#dcdcdc', black: '#3b3a3d', graphite: '#5
 /** One page that can draw any moment of the shot. Everything it needs is in it: the model, the light, the screens. */
 export function shotPage({ width, height, background, look, model, bin, screens }) {
   return `<!doctype html><meta charset="utf-8"><style>*{margin:0}body{width:${width}px;height:${height}px;overflow:hidden;background:${background}}
-canvas{position:absolute;inset:0;width:${width}px;height:${height}px;filter:drop-shadow(0 34px 38px rgba(0,0,0,.5))}</style><canvas id="c" width="${width * 2}" height="${height * 2}"></canvas>
+canvas{position:absolute;inset:0;width:${width}px;height:${height}px;filter:drop-shadow(0 34px 38px rgba(0,0,0,.5))}</style><canvas id="c" width="${width}" height="${height}"></canvas>
 <script>
 const gl=c.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
 const VS=\`#version 300 es
@@ -133,9 +133,11 @@ export async function drawShot({ scenes, cuts, hold, plan, shape, size, shotDir,
     const total = cuts.at(-1).end + hold;
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-', '-c:v', 'libx264', '-preset', 'fast', '-crf', '12', '-pix_fmt', 'yuv420p', out], { stdio: ['pipe', 'inherit', 'inherit'] });
     const done = once(ff, 'close');
-    for (let f = 0; f < Math.ceil((total / 1000) * fps); f++) if (!ff.stdin.write(await frame((f / fps) * 1000))) await once(ff.stdin, 'drain');
+    const began = Date.now(), frames = Math.ceil((total / 1000) * fps);
+    for (let f = 0; f < frames; f++) if (!ff.stdin.write(await frame((f / fps) * 1000))) await once(ff.stdin, 'drain');
     ff.stdin.end();
     const [code] = await done;
     if (code) throw new Error(`ffmpeg ended with ${code}`);
+    console.log(`  3D: ${frames} pictures, ${((Date.now() - began) / frames).toFixed(0)} ms each`);
   } finally { await browser.close(); }
 }
