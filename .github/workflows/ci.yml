@@ -53,10 +53,10 @@ jobs:
       # The action itself, as an app calls it, for one tag of each kind and for this run's own ref (a branch: nobody).
       - id: plain
         uses: ./release
-        with: { ref: refs/tags/v1.2.3, version: 1.2.3 }
+        with: { ref: refs/tags/v1.2.3, version: 1.2.3, stages: 'false' }   # made-up tags have no test runs to look at
       - id: rc
         uses: ./release
-        with: { ref: refs/tags/android-v1.2.3-rc.4, prefix: "v,android-v" }
+        with: { ref: refs/tags/android-v1.2.3-rc.4, prefix: "v,android-v", stages: 'false' }
       - id: here
         uses: ./release
       - id: typo
