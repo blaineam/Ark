@@ -36,8 +36,10 @@ const bad = (m, status = 400) => Object.assign(new Error(m), { status });
 
 // ---- reading ------------------------------------------------------------------------------------
 const daily = (sql, ...p) => new Map(all(sql, ...p).map((r) => [r.date, r.v]));
+// One app at a time, so name the per-app index: without table statistics SQLite picks facts_dim,
+// which reads every app's rows and held the whole daemon for more than a minute.
 const fact = (app, source, metric, from, to, dim = '', dvals = ['']) =>
-  daily(`SELECT date, sum(value) v FROM facts WHERE app = ? AND source = ? AND metric = ? AND dim = ? AND lower(dval) IN (${dvals.map(() => '?').join(',')}) AND date >= ? AND date <= ? GROUP BY date`,
+  daily(`SELECT date, sum(value) v FROM facts INDEXED BY facts_part WHERE app = ? AND source = ? AND metric = ? AND dim = ? AND lower(dval) IN (${dvals.map(() => '?').join(',')}) AND date >= ? AND date <= ? GROUP BY date`,
     app, source, metric, dim, ...dvals.map((x) => x.toLowerCase()), from, to);
 const plus = (...maps) => { const out = new Map(); for (const m of maps) for (const [d, v] of m) out.set(d, (out.get(d) || 0) + v); return out; };
 const sum = (m) => [...m.values()].reduce((t, v) => t + v, 0);
@@ -68,7 +70,7 @@ export function baseline(apps, { today = day(), days = 90 } = {}) {
   const rows = apps.map((a) => {
     const app = a.name, store = pool(daysOf(app, 'store', from, to)), pay = pool(daysOf(app, 'pay', from, to));
     const L = listing(app);
-    const last = (source, metric) => get(`SELECT value v FROM facts WHERE source = ? AND app = ? AND metric = ? AND dim = '' AND date <= ? ORDER BY date DESC LIMIT 1`, source, app, metric, today)?.v ?? null;
+    const last = (source, metric) => get(`SELECT value v FROM facts INDEXED BY facts_part WHERE source = ? AND app = ? AND metric = ? AND dim = '' AND dval = '' AND date <= ? ORDER BY date DESC LIMIT 1`, source, app, metric, today)?.v ?? null;
     return {
       app, price: L?.price ?? null, version: L?.version ?? null,
       seen: store.n, pageViews: sum(fact(app, 'asc-analytics', 'page_view_unique', from, to)), downloads: pay.n || store.s,
@@ -89,11 +91,14 @@ export function rank(apps, opts = {}) {
   const b = baseline(apps, opts), months = b.days / 30.4375, out = [];
   const revenue = b.apps.reduce((t, x) => t + x.proceeds, 0), downloads = b.apps.reduce((t, x) => t + x.downloads, 0);
   const perDownload = downloads ? revenue / downloads : 0;
+  // Every app is compared with every other one: read each app's days once, not once per comparison.
+  const read = new Map();
+  const daysIn = (app, step) => { const k = `${step} ${app}`; if (!read.has(k)) read.set(k, daysOf(app, step, b.from, b.to)); return read.get(k); };
   for (const row of b.apps) for (const step of Object.keys(STEPS)) {
     if (step === 'pay' && paidApp(row.app)) continue;
-    const days = daysOf(row.app, step, b.from, b.to), me = pool(days);
+    const days = daysIn(row.app, step), me = pool(days);
     if (!me.n) continue;
-    const others = b.apps.filter((x) => x.app !== row.app && !(step === 'pay' && paidApp(x.app))).map((x) => pool(daysOf(x.app, step, b.from, b.to))).reduce((t, x) => ({ n: t.n + x.n, s: t.s + x.s }), { n: 0, s: 0 });
+    const others = b.apps.filter((x) => x.app !== row.app && !(step === 'pay' && paidApp(x.app))).map((x) => pool(daysIn(x.app, step))).reduce((t, x) => ({ n: t.n + x.n, s: t.s + x.s }), { n: 0, s: 0 });
     const peers = others.n ? others.s / others.n : me.s / me.n;
     const rate = Math.min(0.95, shrink(me.s, me.n, peers)), phi = dispersion(days), visitorsPerDay = me.n / b.days;
     const lift = Math.min(0.6, Math.max(0.1, peers / rate - 1)); // what is worth hoping for: 10% to 60%
