@@ -99,7 +99,7 @@ async function finish(out, campaign, plan, made) {
   for (const f of Object.values(made).flatMap((m) => Object.values(m).flatMap((s) => [s.file, ...s.stills]))) files[f] = createHash('sha256').update(await readFile(join(out, f))).digest('hex');
   finished.files = files;
   await writeFile(join(out, 'campaign.json'), JSON.stringify(finished, null, 2));
-  await writeFile(join(out, 'review.html'), reviewPage(finished));
+  await writeFile(join(out, 'review.html'), reviewPage(finished, plan.look));
   console.log(`✓ ${out}/campaign.json and review.html. Nothing has been posted.`);
 }
 
