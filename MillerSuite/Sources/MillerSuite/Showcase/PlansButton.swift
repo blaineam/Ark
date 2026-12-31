@@ -1,11 +1,17 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// The way to the paywall from a screen people see often. Bright until something is owned, then a small quiet icon in the
-/// same place. It pulses twice when it appears (never with Reduce Motion) and shows no price. The app places it where it
+/// The picture on the plans button. It is the only place that says what it looks like: change it here.
+struct SuitePlansGlyph: View {
+    var filled: Bool
+    var body: some View { Image(systemName: filled ? "diamond.fill" : "diamond") }
+}
+
+/// The way to the paywall from a screen people see often. An icon on a tile in the app's colors until something is owned, then
+/// a small gray outline in the same place. It pulses twice when it appears (never with Reduce Motion) and shows no price. The app places it where it
 /// covers nothing, and leaves it out when it has nothing to sell.
 public struct SuitePlansButton: View {
-    private let owned: Bool, compact: Bool
+    private let owned: Bool
     private let title: String?
     private let colors: [Color]
     private let onColor: Color
@@ -19,31 +25,28 @@ public struct SuitePlansButton: View {
     ///   - owned: true once the person owns any pack or plan, or bought the app when it was paid.
     ///   - colors: the app's brand colors, one or two. No yellow or gold.
     ///   - onColor: what is readable on them.
-    ///   - compact: icon only while bright, for a crowded toolbar.
-    ///   - title: the words beside the icon and for VoiceOver, already localized. The default is "Packs and plans".
+    ///   - compact: kept for callers; the button is always an icon.
+    ///   - title: what VoiceOver says, already localized. The default is "Packs and plans".
     public init(owned: Bool, colors: [Color], onColor: Color = .white, compact: Bool = false, title: String? = nil, action: @escaping () -> Void) {
         self.owned = owned; self.colors = colors.isEmpty ? [.accentColor] : colors; self.onColor = onColor
-        self.compact = compact; self.title = title; self.action = action
+        self.title = title; self.action = action
     }
 
+    private var tile: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
     private var label: String { title ?? SuiteShowcaseCopy.text("plansButton") }
 
     public var body: some View {
         Button(action: action) {
             if owned {
-                Image(systemName: "sparkles").font(.body.weight(.semibold)).foregroundStyle(colors[0]).opacity(0.7)
+                SuitePlansGlyph(filled: false).font(.body).foregroundStyle(.secondary)
                     .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             } else {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                    if !compact { Text(label).lineLimit(1) }
-                }
-                .font(.subheadline.weight(.bold)).foregroundStyle(onColor)
-                .padding(.horizontal, compact ? 0 : 14).frame(minWidth: 44, minHeight: 44)
-                .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
-                .overlay { Capsule().stroke(colors[0], lineWidth: 2).scaleEffect(1 + 0.3 * pulse).opacity(Double(1 - pulse)).allowsHitTesting(false) }
-                .shadow(color: colors[0].opacity(0.45), radius: 10, y: 3)
-                .contentShape(Capsule())
+                SuitePlansGlyph(filled: true).font(.title3.weight(.semibold)).foregroundStyle(onColor)
+                    .frame(width: 40, height: 40)
+                    .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: tile)
+                    .overlay { tile.stroke(colors[0], lineWidth: 2).scaleEffect(1 + 0.3 * pulse).opacity(Double(1 - pulse)).allowsHitTesting(false) }
+                    .shadow(color: colors[0].opacity(0.45), radius: 8, y: 3)
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain)
