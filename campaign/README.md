@@ -44,4 +44,5 @@ Keep it private: it holds what you are about to say. `campaign` reads:
 
 A campaign lists `clips` (scenes of `look`, `lines`, `shots`) and `posts` (`platforms`, `networks`, `afterDays`, `clip`,
 `text`, and `texts` for a network that needs its own words). `*Stars*` colour a line.
-Looks: `laptop`, `laptop-close`, `window`, `phone`, `phone-whole`, `phones`, `laptop-phone`, `tablet`, `tablet-phone`.
+A shot in the frame `phone-3d` is Monkr's plain 3D phone (`color`: silver, black, graphite or a hex colour); scenes of it that follow each other are one shot, turning on the beat.
+Looks: `phone-wide` (3D only, a phone on its side), `laptop`, `laptop-close`, `window`, `phone`, `phone-whole`, `phones`, `laptop-phone`, `tablet`, `tablet-phone`.

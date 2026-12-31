@@ -4,6 +4,7 @@ import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { extname, join } from 'node:path';
 import { checkFrame } from './rules.mjs';
+import { drawShot, is3d } from './phone3d.mjs';
 
 const run = promisify(execFile);
 export const SHAPES = { tall: { width: 1080, height: 1920 }, feed: { width: 1080, height: 1350 } };
@@ -28,6 +29,8 @@ export function poses(look, shape) {
     phone: [{ from: { x: 120, tiltY: -52, rotation: 8 }, rest: { x: 50, y: tall ? 68 : 83, tiltX: 6, tiltY: -20, rotation: 0, scale: tall ? 1.06 : 0.98 }, drift: { tiltX: 2, tiltY: 16, scale: tall ? 1.1 : 1.02 } }],
     // The whole phone, for a screen whose news is at the bottom.
     'phone-whole': [{ from: { x: 120, tiltY: -52, rotation: 8 }, rest: { x: 50, y: tall ? 63 : 64, tiltX: 6, tiltY: -20, rotation: 0, scale: tall ? 0.98 : 0.68 }, drift: { tiltX: 2, tiltY: 16, scale: tall ? 1.02 : 0.7 } }],
+    // On its side, for what is watched that way. Drawn as a 3D phone only.
+    'phone-wide': [{ from: { x: 120 }, rest: { x: 50, y, tiltX: 6, tiltY: -12, rotation: -90, scale: 0.9 }, drift: { tiltY: 10 } }],
     phones: [
       { from: { x: -30, tiltY: 50, rotation: -10 }, rest: { x: 29, y: tall ? 60 : 72, tiltX: 4, tiltY: 18, rotation: -4, scale: tall ? 0.9 : 0.8 }, drift: { y: tall ? 58 : 70, tiltY: 9 } },
       { from: { x: 130, tiltY: -50, rotation: 10 }, rest: { x: 71, y: tall ? 64 : 76, tiltX: 4, tiltY: -18, rotation: 4, scale: tall ? 0.9 : 0.8 }, drift: { y: tall ? 66 : 78, tiltY: -9 } },
@@ -145,23 +148,31 @@ export async function scoreOf(tomDir, { style, seed, hitMs, out }) {
   return { barMs, bars: Math.round(hitMs / barMs), bpm: blueprint.bpm, key: blueprint.key, mode: blueprint.mode, style: blueprint.style, seed: blueprint.seed };
 }
 
-/** Puts the scenes, the words and the tune together. Every input is brought to one clock first, or the joins refuse to work. */
-export async function joinClip({ scenes, pages, cuts, wav, out, shape, backdrop, transition = 'smoothleft' }) {
-  const n = scenes.length, total = cuts.at(-1).end + TAIL;
+/** Scenes that are one shot: 3D phones that follow each other turn from screen to screen without a cut. */
+export function shotsOf(scenes) {
+  const shots = [];
+  scenes.forEach((scene, i) => { const last = shots.at(-1); if (last && is3d(scene) && is3d(scenes[last[0]])) last.push(i); else shots.push([i]); });
+  return shots;
+}
+
+/** Puts the shots, the words and the tune together. Every input is brought to one clock first, or the joins refuse to work. */
+export async function joinClip({ scenes: films, shots = films.map((_, i) => [i]), pages, cuts, wav, out, shape, backdrop, transition = 'smoothleft' }) {
+  const n = cuts.length, total = cuts.at(-1).end + TAIL;
+  const ends = shots.map((s) => cuts[s.at(-1)].end), m = films.length;
   const same = `fps=${FPS},settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p,setsar=1`;
   // Scenes flow into each other on the beat; the end card comes in on Tom's last note.
   const inputs = [], graph = [];
-  scenes.forEach((file, i) => { inputs.push('-i', file); graph.push(`[${i}:v]${same}[s${i}]`); });
+  films.forEach((file, i) => { inputs.push('-i', file); graph.push(`[${i}:v]${same}[s${i}]`); });
   inputs.push('-loop', '1', '-framerate', String(FPS), '-t', String((TAIL + BLEND) / 1000), '-i', backdrop);
-  graph.push(`[${n}:v]${same}[s${n}]`);
+  graph.push(`[${m}:v]${same}[s${m}]`);
   let video = 's0';
   let offset = 0;
-  for (let i = 1; i <= n; i++) {
-    offset = cuts[i - 1].end / 1000;
-    graph.push(`[${video}][s${i}]xfade=transition=${i === n ? 'fade' : transition}:duration=${BLEND / 1000}:offset=${offset.toFixed(3)}[v${i}]`);
+  for (let i = 1; i <= m; i++) {
+    offset = ends[i - 1] / 1000;
+    graph.push(`[${video}][s${i}]xfade=transition=${i === m ? 'fade' : transition}:duration=${BLEND / 1000}:offset=${offset.toFixed(3)}[v${i}]`);
     video = `v${i}`;
   }
-  let input = n + 1;
+  let input = m + 1;
   for (const p of pages) {
     const start = p.i < n ? cuts[p.i].start : cuts.at(-1).end;
     const stop = p.i < n ? cuts[p.i].end : total;
@@ -200,15 +211,26 @@ export async function makeClip({ clip, plan, shape, shotDir, iconPath, platforms
   const backdrop = `<!doctype html><style>*{margin:0}body{width:${SHAPES[shape].width}px;height:${SHAPES[shape].height}px;overflow:hidden;background:${plan.look.background}}</style>`;
   await drawPages(monkrDir, [...pages, { html: backdrop, out: join(work, 'backdrop.png'), plain: true }], shape, plan.look.font);
 
-  await Promise.all(parts.map(async ({ scene, ms }, i) => {
-    const project = join(work, `s${i}.monkr`), tracks = join(work, `s${i}.tracks.json`);
+  const shots = shotsOf(clip.scenes);
+  const films = shots.map((_, k) => join(work, `s${k}.mp4`));
+  // A 3D shot takes the whole machine, so they are drawn one after the other; flat scenes share it.
+  await Promise.all(shots.map(async ([i], k) => {
+    if (is3d(clip.scenes[i])) return;
+    const { scene, ms } = parts[i];
+    const project = join(work, `s${k}.monkr`), tracks = join(work, `s${k}.tracks.json`);
     await writeFile(project, JSON.stringify(await projectOf(scene, plan, shape, shotDir, platforms)));
     await writeFile(tracks, JSON.stringify(tracksOf(poses(scene.look, shape), ms)));
-    await run(process.execPath, [join(monkrDir, 'bin/monkr.mjs'), 'animate', project, '--out', join(work, `s${i}.mp4`), '--tracks', tracks, '--duration', String(ms), '--fps', String(FPS)], { maxBuffer: 1 << 26 });
+    await run(process.execPath, [join(monkrDir, 'bin/monkr.mjs'), 'animate', project, '--out', films[k], '--tracks', tracks, '--duration', String(ms), '--fps', String(FPS)], { maxBuffer: 1 << 26 });
     log(`  scene ${i + 1}/${n} (${(ms / 1000).toFixed(1)} s)`);
   }));
+  for (const [k, scenes] of shots.entries()) {
+    if (!is3d(clip.scenes[scenes[0]])) continue;
+    const zero = cuts[scenes[0]].start;
+    await drawShot({ scenes: scenes.map((i) => clip.scenes[i]), cuts: scenes.map((i) => ({ start: cuts[i].start - zero, end: cuts[i].end - zero })), hold: BLEND, plan, shape, size: SHAPES[shape], shotDir, monkrDir, out: films[k], fps: FPS });
+    log(`  one 3D shot, ${scenes.length} scene(s)`);
+  }
 
-  await joinClip({ scenes: parts.map((_, i) => join(work, `s${i}.mp4`)), pages, cuts, wav, out, shape, backdrop: join(work, 'backdrop.png'), transition: clip.transition });
+  await joinClip({ scenes: films, shots, pages, cuts, wav, out, shape, backdrop: join(work, 'backdrop.png'), transition: clip.transition });
 
   const stills = [];
   for (const [i, cut] of cuts.entries()) {
