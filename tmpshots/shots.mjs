@@ -11,9 +11,9 @@ for (const [name, width, dark] of [['desktop-light', 1280, false], ['desktop-dar
   await c('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 2, mobile: width < 500 });
   await c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
   await c('Page.navigate', { url: `http://127.0.0.1:8899/?${name}#/security` }); await new Promise((r) => setTimeout(r, 1800));
-  if (name !== 'desktop-dark') await ev(`document.querySelectorAll('.qa-card details').forEach((d, i) => { if (i < 2) d.open = true; })`);
+  if (name !== 'desktop-dark') await ev(`document.querySelectorAll('.qa-card details').forEach((d, i) => { if (i < 1) d.open = true; })`);
   console.log(name, await ev(`JSON.stringify({ h1: document.querySelector('h1')?.textContent, cards: document.querySelectorAll('.qa-card').length, badge: document.querySelector('[data-badge=securityRed]')?.textContent, over: document.documentElement.scrollWidth - innerWidth, wide: [...document.querySelectorAll('.qa-card *')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.className || e.tagName).slice(0, 5) })`));
-  const h = await ev('document.documentElement.scrollHeight'); await c('Emulation.setDeviceMetricsOverride', { width, height: Math.min(h, 3400), deviceScaleFactor: width < 500 ? 2 : 1, mobile: width < 500 });
+  const h = await ev('document.documentElement.scrollHeight'); await c('Emulation.setDeviceMetricsOverride', { width, height: Math.min(h, 3400), deviceScaleFactor: 1, mobile: width < 500 });
   await new Promise((r) => setTimeout(r, 400)); { const b = (await c('Page.captureScreenshot', { format: 'jpeg', quality: 72 })).data; for (let i = 0; i < b.length; i += 4000) console.log(`IMG ${name} ${b.slice(i, i + 4000)}`); }
 }
 console.log('page errors:', JSON.stringify(errs)); chrome.kill(); process.exit(errs.length ? 1 : 0);
