@@ -70,7 +70,7 @@ export async function readRepo(repo, { api = ghApi, before = null, at = now(), o
     }))).filter(Boolean);
     if (!runs.length) return { r: 'none', at: null, note: 'The code scan has never run' };
     const a = await ask('/code-scanning/alerts?state=open&per_page=100'); // off on a private repo without that plan: then the scan's own result is all there is
-    const alerts = a.status === 200 ? a.body.map((x) => ({ kind: 'code', number: x.number, name: word(x.rule?.description || x.rule?.id, 160), severity: SEVERITY[x.rule?.security_severity_level] || 'low', at: iso(x.created_at) })) : [];
+    const alerts = a.status === 200 ? a.body.map((x) => ({ kind: 'code', number: x.number, name: word(x.rule?.description || x.rule?.id, 160), severity: SEVERITY[x.rule?.security_severity_level] || (x.rule?.severity === 'error' ? 'medium' : 'low'), at: iso(x.created_at) })) : [];
     const failed = runs.some((x) => x.failed), oldest = runs.map((x) => x.at || '').sort()[0] || null;
     return { r: failed || alerts.length ? 'found' : 'ok', n: alerts.length, failed, at: oldest, tool: [...new Set(runs.map((x) => x.tool))].sort().join(' and '), alerts };
   });

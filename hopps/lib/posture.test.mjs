@@ -105,6 +105,9 @@ test('reading a repository: off is an answer, a failure keeps the last result wi
   const broken = await readRepo('example/kite', { api: answers({ '/actions/workflows/7/runs': { status: 200, body: { workflow_runs: [{ conclusion: 'failure', updated_at: ago(0) }, { conclusion: 'success', updated_at: ago(9) }] } } }) });
   assert.equal(broken.code.r, 'found'); assert.equal(broken.code.at, ago(9), 'a failing scan does not refresh the date');
   assert.equal((await readRepo('example/kite', { api: answers({ '/actions/workflows?': { status: 200, body: { workflows: [] } } }) })).code.r, 'none');
+  // Semgrep gives an alert no security level, only "error": that still counts.
+  const plain = await readRepo('example/kite', { api: answers({ '/code-scanning': { status: 200, body: [{ number: 1, rule: { id: 'a', severity: 'error' } }, { number: 2, rule: { id: 'b', severity: 'warning' } }, { number: 3, rule: { id: 'c', severity: 'error', security_severity_level: 'high' } }] } }) });
+  assert.deepEqual(plain.alerts.map((a) => a.severity), ['medium', 'low', 'high']);
 });
 
 test('collecting: a leaked key buzzes once, its value is never kept, a bad audit file leaves the good one', async () => {
