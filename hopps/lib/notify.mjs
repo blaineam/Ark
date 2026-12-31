@@ -27,8 +27,9 @@ export const TYPES = {
   fix: 'Fix ready to approve',
   qa: 'QA failures',
   adhoc: 'Ad hoc builds and devices',
+  security: 'Leaked keys',
 };
-const DEFAULT_URL = { review: '/#/review', approved: '/#/review', rejected: '/#/review', crash: '/#/crashes', fix: '/#/jobs', qa: '/#/qa', adhoc: '/#/adhoc', test: '/#/settings' };
+const DEFAULT_URL = { review: '/#/review', approved: '/#/review', rejected: '/#/review', crash: '/#/crashes', fix: '/#/jobs', qa: '/#/qa', adhoc: '/#/adhoc', security: '/#/security', test: '/#/settings' };
 
 // Per-type switches, mesh-wide (a replicated snapshot). Missing = on.
 export function prefs() {
@@ -189,6 +190,7 @@ export const NTFY_STYLE = {
   approved: { priority: 3, tags: ['white_check_mark'] },
   review: { priority: 2, tags: ['eyes'] },
   adhoc: { priority: 2, tags: ['iphone'] },
+  security: { priority: 4, tags: ['key'] },
   test: { priority: 3, tags: ['rabbit'] },
 };
 const NTFY_DEFAULT_STYLE = { priority: 3, tags: ['rabbit'] };

@@ -376,6 +376,7 @@ async function overview() {
       k.newCrashes && `<a class="hot" href="#/crashes">💥 <b>${k.newCrashes}</b> new ${k.newCrashes === 1 ? 'crash' : 'crashes'}${k.regressedCrashes ? ` · ${k.regressedCrashes} regressed` : ''}</a>`,
       k.adhocPending && `<a class="hot" href="#/adhoc">📲 <b>${k.adhocPending}</b> ${k.adhocPending === 1 ? 'device wants' : 'devices want'} ad-hoc installs</a>`,
       k.qaFailing && `<a class="hot" href="#/qa">🦉 <b>${k.qaFailing}</b> QA ${k.qaFailing === 1 ? 'run' : 'runs'} failing</a>`,
+      k.securityRed && `<a class="hot" href="#/security">🛡 <b>${k.securityRed}</b> ${k.securityRed === 1 ? 'app has' : 'apps have'} a serious security problem</a>`,
       `<a href="#/inbox">✉ <b>${k.openTickets}</b> open support ${k.openTickets === 1 ? 'email' : 'emails'}</a>`,
       `<a href="#/reviews?filter=unanswered">★ <b>${k.unanswered}</b> reviews to answer</a>`,
       `<a href="#/reviews">🆕 <b>${k.newReviews7}</b> new reviews this week</a>`,
@@ -1171,6 +1172,41 @@ async function growthView() {
   for (const b of $$('[data-drop]', view)) b.addEventListener('click', () => act(b, () => api(`/growth/${encodeURIComponent(b.dataset.drop)}/drop`, {}), 'Dropped'));
 }
 
+// ---- security ----------------------------------------------------------------------------------
+const SEC = { red: { k: 'fail', label: 'Fix soon', icon: '✕' }, yellow: { k: 'error', label: 'Something open', icon: '!' }, unknown: { k: 'none', label: 'Unknown', icon: '?' }, green: { k: 'pass', label: 'Clean', icon: '✓' } };
+async function securityView() {
+  const d = await api('/security');
+  const shown = d.apps.filter((a) => !a.archived), archived = d.apps.filter((a) => a.archived);
+  const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const saw = d.githubAt ? `GitHub's alerts were read ${ago(d.githubAt)}` : "GitHub's alerts haven't been read yet";
+  const audit = d.audit?.last ? `The last full audit was ${day(d.audit.last)}${d.audit.next ? `, the next one is due ${day(d.audit.next)}` : ''}` : 'No audit file is set up yet';
+  const c = d.counts;
+  const check = (key, x) => {
+    const n = d.checkNames[key], st = x.r === 'na' ? 'skip' : x.r === 'none' || x.stale ? 'notrun' : x.r === 'found' ? 'error' : 'pass';
+    const say = x.r === 'na' ? "doesn't apply" : x.r === 'none' ? 'no result' : x.stale ? 'too old to count' : x.r === 'found' ? 'found something' : 'fine';
+    return `<tr class="sec-${st}"><th scope="row">${esc(n.label)}</th><td>${st === 'pass' ? '✓' : st === 'error' ? '!' : st === 'skip' ? '–' : '?'} ${say}${x.note ? `<div class="muted small">${esc(x.note)}</div>` : ''}</td><td class="num small">${x.at ? esc(day(x.at)) : '—'}</td></tr>`;
+  };
+  const finding = (f) => `<li><span class="sev ${f.severity === 'critical' || f.severity === 'high' ? 'critical' : f.severity === 'medium' ? 'warning' : 'info'}">${esc(f.severity)}</span> ${esc(f.title)}<div class="muted small">${f.before ? 'Fix before the next release. ' : ''}${esc(d.states[f.state] || f.state)}.${f.note ? ` ${esc(f.note)}` : ''}</div></li>`;
+  const card = (a) => {
+    const s = SEC[a.status], big = a.open.filter((f) => !['low', 'info'].includes(f.severity)), small = a.open.length - big.length;
+    const weak = Object.entries(a.checks).filter(([, x]) => x.r === 'none' || x.stale).map(([k]) => d.checkNames[k].label.toLowerCase());
+    const line = a.worst ? `${esc(a.worst.text)}<div class="small"><b>${esc(d.states[a.worst.state] || a.worst.state)}.</b>${a.worst.note ? ` <span class="muted">${esc(a.worst.note)}</span>` : ''}</div>`
+      : a.status === 'green' ? '<span class="muted">Nothing that matters is open.</span>' : a.status === 'unknown' ? `<span class="muted">Nothing bad is known, but no current result for: ${esc(weak.join(', '))}.</span>` : '<span class="muted">A check found something small.</span>';
+    return `<article class="qa-card ${s.k}"><header><span class="appicon-wrap">${icon(a.icon)}</span><div><h3>${a.link ? `<a href="#/app/${encodeURIComponent(a.link)}">${esc(a.name)}</a>` : esc(a.name)}</h3></div><span class="qa-badge ${s.k}"><i aria-hidden="true">${s.icon}</i>${s.label}</span></header>
+      <div>${line}</div>
+      <details><summary>Checks and dates${a.open.length ? ` · ${[big.length && `${big.length} open`, small && `${small} small`].filter(Boolean).join(', ')}` : ''}</summary><table class="sec-t"><tbody>${Object.keys(d.checkNames).map((k) => check(k, a.checks[k])).join('')}</tbody></table>
+        ${a.open.length ? `<h4>Open</h4><ul class="sec-l">${[...big, ...a.open.filter((f) => !big.includes(f))].map(finding).join('')}</ul>` : ''}${a.fixed.length ? `<h4>Fixed</h4><ul class="sec-l">${a.fixed.map((f) => `<li>${esc(f.title)}<div class="muted small">${f.at ? `${esc(day(f.at))}. ` : ''}${esc(f.proof)}</div></li>`).join('')}</ul>` : ''}</details></article>`;
+  };
+  const group = (title, list) => (list.length ? `<h2 class="sec-h">${title}</h2><div class="qa-grid sec-grid">${list.map(card).join('')}</div>` : '');
+  view.innerHTML = `<h1>Security</h1><p class="sub">${esc(saw)}. ${esc(audit)}. A check that is missing or too old shows as unknown, never as fine.</p>
+  ${d.missing && !(d.githubAt && Date.now() - Date.parse(d.githubAt) < 2 * 864e5) ? `<div class="card" style="margin-bottom:16px">Hopps can't read GitHub's alerts here: it needs ${esc(d.missing)}.</div>` : d.run?.status === 'error' || d.problem ? `<div class="card" style="margin-bottom:16px"><b>The last reading had a problem.</b> <span class="muted">${esc(d.run?.status === 'error' ? d.run.last_error : d.problem)}</span></div>` : ''}
+  ${statStrip([{ label: 'fix soon', value: c.red, tone: 'fail' }, { label: 'something open', value: c.yellow, tone: 'warn' }, { label: 'unknown', value: c.unknown }, { label: 'clean', value: c.green, tone: 'pass' }])}
+  <div class="row"><button class="btn sm" data-collect="security" ${d.missing ? 'disabled' : ''}>🔄 Read GitHub now</button>${d.configured || d.audit ? '' : '<span class="muted small">Add an audit file with <span class="mono">hopps security audit owner/repo path</span></span>'}</div>
+  ${group('Apps', shown.filter((a) => a.group === 'app'))}${group('Behind the apps', shown.filter((a) => a.group !== 'app'))}
+  <div class="card" style="margin-top:20px"><h2>What the colors mean</h2><ul class="sec-l"><li><b>Fix soon:</b> someone else could read or change people's data, or people could lose it, in a version that is out.</li><li><b>Something open:</b> smaller problems, or a privacy text that doesn't match the app.</li><li><b>Unknown:</b> nothing bad is known, but a check never ran or is too old. Libraries count for ${d.checkNames.libs.days} days, the code scan for ${d.checkNames.code.days}, the rest for ${d.checkNames.audit.days}.</li><li><b>Clean:</b> every check ran in time and nothing that matters is open.</li></ul></div>
+  ${archived.length ? `<details class="qa-archived"><summary>Archived · ${archived.length}, not counted</summary><div class="qa-grid sec-grid">${archived.map(card).join('')}</div></details>` : ''}`;
+}
+
 async function healthView() {
   const h = await api('/health');
   view.innerHTML = `<h1>Health</h1><p class="sub">Every data source, when it last ran and what it needs. Configure with <span class="mono">hopps setup</span> in Terminal — secrets go to your Keychain, never the dashboard.</p>
@@ -1347,7 +1383,7 @@ if ('serviceWorker' in navigator) {
 }
 
 function badges(k) {
-  if (k) k = { ...k, moreBadge: (k.unanswered || 0) + (k.newCrashes || 0) + (k.adhocPending || 0) }; // Reviews + Crashes live under More on a phone
+  if (k) k = { ...k, moreBadge: (k.unanswered || 0) + (k.newCrashes || 0) + (k.adhocPending || 0) + (k.securityRed || 0) }; // Reviews + Crashes live under More on a phone
   for (const el of $$('[data-badge]')) { const v = k?.[el.dataset.badge]; el.textContent = v ? String(v) : ''; }
 }
 
@@ -1786,6 +1822,7 @@ async function render() {
     else if (section === 'users') await usersView();
     else if (section === 'income') await incomeView();
     else if (section === 'growth') await growthView();
+    else if (section === 'security') await securityView();
     else if (section === 'web') await webView();
     else if (section === 'globe') await globeView(q);
     else if (section === 'qa') await qaView();

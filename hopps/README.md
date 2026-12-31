@@ -106,6 +106,7 @@ default. The ones you are most likely to set by hand:
 | `imap.host`, `imap.port`, `imap.supportDomains`, `imap.authservIds` | mail; see [Mail that acts](#mail-that-acts) |
 | `aliasSources` | folders of `.swift` files whose `name: "…"` entries become app aliases (`MyApp Helper` → MyApp) |
 | `qa.paused`, `qa.foreignTargets`, `qa.vendoredDirs` | hold automatic QA runs; coverage targets and folder names that are dependencies rather than your code |
+| `security.audit` | your private audit file for the Security page: `{ "repo": "you/private-repo", "path": "audit.json", "ref": "main" }` or `{ "file": "~/audit.json" }`; set it with `hopps security audit` |
 | `jobs.autoDigest` | `false` turns off the weekly AI digest |
 | `ntfy`, `push.subject`, `mesh` | notifications and multiple nodes, below |
 
@@ -133,6 +134,7 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
 | Microsoft Store | Partner Center analytics | acquisitions by **device type** / OS / market, ratings, reviews + replies, failure hits |
 | Website | Cloudflare GraphQL (edge logs) | site page views/uniques/countries; per-app-page views by **referrer**, device type, country, next to ASC web-referrer page views |
 | Social | **public profile pages — no API keys** (plain fetch for YouTube, headless Chrome for Instagram + Product Hunt, the FxTwitter public mirror for X) | per-video views, followers/posts over time, every Product Hunt launch's votes/comments/daily-weekly-monthly rank, attributed to apps by name |
+| Security | GitHub, through the `gh` CLI's own sign-in, every 3 hours · an audit file you keep in a private place | per app: open library, code-scan and leaked-key alerts, when each scan last finished, and what your own code audits found, as red / yellow / unknown / green |
 | Support | **read-only** IMAP (Inbox + Archive; iCloud by default) | "Send Feedback" mail with the subject `<App> — <Bug Report\|Feature Request\|Question>`, replies (threaded onto the ticket), and mail to per-app aliases on your domain → tickets, with app version, OS, device and language when the mail's footer lists them |
 
 ## Time ranges, history and reports
@@ -150,6 +152,11 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
   tests, new pictures and text wait for your *I've seen it*, and a price change voids a running test. Hopps
   changes nothing itself: `hopps growth work` lists what the release pipeline should build, show, read or put
   back. The weekly report in `Hopps Reports/Growth/` holds sales figures, so keep it private.
+- **🛡 Security** (`lib/posture.mjs`): is each app safe, and when was that last checked. Red = a serious problem is
+  open in a version that is out; yellow = something smaller; green = every check ran in time and nothing that matters
+  is open. **A check that never ran, is switched off or is too old is unknown, never green** (libraries count for
+  2 days, the code scan for 10, the rest for 100). Hopps only reads: it changes no alert and no repository, and keeps
+  the kind of a leaked key, never the key. A new leaked key sends a notification; other alerts only show on the page.
 - **💵 Income**: MRR and ARR from today's App Store subscriptions, a month-by-month forecast of developer proceeds
   from today's subscribers (renewals on their anniversaries, trial conversions, billing-retry recovery, churn
   from observed renewal and conversion rates shrunk towards conservative priors), per app and per plan, with the
@@ -170,6 +177,27 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
   social, and what to do next. Headless Chrome renders it with no new dependencies. **Monthly and quarterly
   reports save themselves** to `~/Documents/Hopps Reports/<year>/` on the 2nd of each month/quarter and catch up
   after downtime.
+
+### The audit file
+
+What GitHub can't see (the build setup, what leaves the device, a read of the code) comes from a JSON file that you or
+an agent write after an audit. **It lists weaknesses that aren't fixed yet: keep it in a private repo**, never beside
+public code. Hopps reads it again every 3 hours, and keeps the last good copy when it can't be read.
+
+```jsonc
+{ "owner": "you", "audit": { "last": "2031-05-01", "next": "2031-08-01" },
+  "apps": [{ "id": "myapp", "name": "MyApp", "group": "app",       // or "behind": a service or library
+    "repos": ["myapp"], "aliases": ["My App"],
+    "worst": ["myapp-01", "One plain sentence for the card."],
+    "checks": { "privacy": { "r": "ok", "at": "2031-05-01T10:00Z", "note": "" } } }],   // secrets build audit privacy; r: ok found none na
+  "findings": [{ "id": "myapp-01", "apps": ["myapp"], "title": "What can happen, in plain words.",
+    "severity": "high",             // critical high medium low info
+    "state": "handed over",         // new, handed over, being fixed, fix written, in the next release, waits on you, accepted, fixed
+    "note": "", "before": false,    // true: only matters if the next release goes out without the fix
+    "packages": ["left-pad"] }] }   // library alerts this finding already covers
+```
+
+A `fixed` finding also takes `fixedAt` and `proof` (where it was fixed, in one sentence).
 
 ## What it does about it
 
@@ -525,6 +553,8 @@ hopps jobs                hopps approve <id>      hopps reject <id>      hopps d
 hopps password            hopps mesh [token|add|remove|status]
 hopps custom-report "<name>" [--year=YYYY]
 hopps report [range] [--out=file.pdf]
+hopps security                   each app's standing (--json)
+hopps security audit <owner/repo> <path> [--ref=<branch>] | <file> | off
 hopps growth [baseline|rank|report|work|propose|…]   (hopps help)
 hopps organizer-sweep [--force] [--only=<bundleId>:<platform>,…]
 ```
