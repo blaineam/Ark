@@ -235,6 +235,10 @@ class Rehearsal:
             # A pipeline shared by the apps: the copy that belongs to this rehearsal is played like one of the app's own.
             f = RELEASE.parent / m.group(1); sec = job.get("secrets")
             secrets = ctx["secrets"] if sec == "inherit" else Null({**fill(sec or {}, ctx), "GITHUB_TOKEN": "fake"})
+            if not f.exists():
+                # Pinned to an Ark commit that this copy doesn't have. Without the app's secrets it can't reach a store.
+                if sec: self.effect(where, f"calls {job['uses']}"); return "success", {}
+                self.notes.append(f"{where}: {f.name} is from another Ark commit and gets no secrets, counted as passed"); return "success", {}
             if not SENDS.search(re.sub(r"(?m)^\s*#.*$", "", f.read_text())): self.notes.append(f"{where}: {f.name} only tests or builds, counted as passed"); return "success", {}
             return self.workflow(f, inputs=fill(job.get("with") or {}, ctx), secrets=secrets, depth=depth + 1, label=where)
         uses = job["uses"].replace("$/", "./")
@@ -473,7 +477,10 @@ def check_stages(repo, prefix):
             pat = c.get("jobs", "*").lower()
             # A name with an expression, or a called workflow ("job / its job"), is only known when it runs.
             def like(x, job):
-                x = re.sub(r"\$\{\{.*?\}\}", "*", x.lower()) + (" / *" if "uses" in job else "")
+                x = re.sub(r"\$\{\{.*?\}\}", "*", x.lower())
+                if "uses" in job:
+                    if fnmatch.fnmatchcase(x, pat.split(" / ")[0]) and " / " in pat: return True
+                    x += " / *"
                 return fnmatch.fnmatchcase(x, pat) or fnmatch.fnmatchcase(pat, x) or "*" in x and x.split("*")[0] and pat.split("*")[0].startswith(x.split("*")[0])
             if not any(like(x, j) for x, j in zip(names, doc["jobs"].values())): bad.append(f"{stage}: no job in {c['workflow']} is called {c.get('jobs', '*')}")
     return bad

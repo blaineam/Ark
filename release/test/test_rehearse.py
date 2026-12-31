@@ -113,6 +113,24 @@ class Rehearse(unittest.TestCase):
         self.assertIn("v1.2.3-rc1: a mistyped tag reached release", bad)
         self.assertIn("v1.2.3-rc.1: a tester tag reached release", bad)
 
+    def test_the_shared_pipeline_is_what_a_release_waits_for(self):
+        pipeline = """
+run-name: "${{ inputs.scope == 'full' && 'Full run' || 'Changed parts' }} ${{ github.ref_name }}"
+on: { push: { branches: [main] }, workflow_dispatch: { inputs: { scope: { default: changed } } } }
+jobs: { app: { uses: "blaineam/ark/.github/workflows/not-here.yml@0123abc" } }
+"""
+        says = {"builds": {"app": {}}, "lint": [{"name": "strings"}], "unit": [{"name": "app"}], "qa": [{"name": "app"}], "e2e": [{"name": "app"}], "cross-device": "one device"}
+        files = {".release.json": json.dumps({"stages": "pipeline"}), ".github/pipeline.json": json.dumps(says), ".github/workflows/pipeline.yml": pipeline}
+        rows, bad = self.run_case(GOOD, files=files)
+        self.assertEqual(bad, "")
+        self.assertEqual(rows["v1.2.3 with a failed stage"], [])
+        self.assertIn("qa", self.run_case(GOOD, files={**files, ".github/pipeline.json": json.dumps({**says, "qa": []})})[1])
+
+    def test_a_shared_workflow_from_another_ark_commit(self):
+        shared = "\n  shots:\n    uses: blaineam/ark/.github/workflows/not-here.yml@0123abc\n"
+        self.assertEqual(self.run_case(GOOD + shared)[1], "")
+        self.assertIn("not-here.yml", self.run_case(GOOD + shared + "    secrets: inherit\n")[1])
+
     def test_a_script_cannot_slip_past_the_stand_ins(self):
         """A step that only starts a script of ours is played too, and what that script starts gets the stand-ins."""
         _, bad = self.run_case(GOOD + "      - run: python3 tell.py\n", files={"tell.py": "import subprocess\nsubprocess.run(['gh', 'api', '-X', 'POST', '/x'], check=True)  # not gh api in one string\nimport urllib.request\n"})
