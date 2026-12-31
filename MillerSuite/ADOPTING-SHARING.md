@@ -44,6 +44,10 @@ Enable **iCloud with CloudKit** on the App ID and assign the container `iCloud.c
 Regenerate the profiles. Keychain sharing needs no portal switch. The record type `SuiteEntitlement`
 must exist in the container's **production** CloudKit schema.
 
+A Miller Suite plan and a Player Won plan can run side by side, so each store keeps, besides the one entitlement, the best
+plan per family (keychain accounts and CloudKit record names `family.utility` and `family.game`, same record type). Each
+app uses the best plan that covers its own family.
+
 ## 3. Code
 
 Replace the app's own store list, group and service names, prefix probe and environment list:
@@ -58,6 +62,8 @@ If the app needs to build `SuiteAccess` itself (its own `own` source, clock or t
 let verifier = SuiteVerifier.forThisBuild(trust: trust, allowedBundleIDs: catalog.sellingBundleIDs.union([bundleID]))
 let access = SuiteAccess(verifier: verifier, stores: SuiteSharing.stores(), own: own, catalog: catalog)
 ```
+
+The app's family comes from `catalog` and the running bundle id. Where the two differ (a test host, say), pass `family:`.
 
 - Use `SuiteSharing.stores(cloud: false)` for an offline quick check. Tests and capture runs should pass no stores.
 - Do not pass a hand-written environment set or `SuiteEnvironment.forThisBuild` to `SuiteVerifier.init`: that skips
