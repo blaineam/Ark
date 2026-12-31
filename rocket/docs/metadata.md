@@ -51,6 +51,18 @@ max prints a `⚠ <field> is N chars, ASC max M — truncating` warning and the
 truncated value is what gets pushed. Trim it in the file, don't rely on the
 chop.
 
+**Keep the App Review phone and email out of the file** when the repo is
+public. Leave `review_phone` and `review_email` out and put them in
+`~/.rocket/config.json` instead (or in `ROCKET_REVIEW_PHONE` and
+`ROCKET_REVIEW_EMAIL`, for CI secrets):
+
+```json
+{ "reviewContact": { "phone": "+10000000000", "email": "you@example.com" } }
+```
+
+A value in the file still wins. With none anywhere, `rocket meta` leaves the
+field alone, so App Store Connect keeps the contact it already has.
+
 **HTML comments in `review_notes` are stripped** before the push, so you can
 explain the section to the next person without the note reaching App Review.
 A comment on lines of its own is removed along with its line break, an inline

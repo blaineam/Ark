@@ -32,7 +32,7 @@ import { createInterface } from 'node:readline/promises';
 import { mascot, ok, info, warn, err, step, quip, quips, pick, c } from './lib/brand.mjs';
 import { loadConfig, saveConfig, resolveKeyPath, discoverApps, CONFIG_PATH, resolvePlayCreds, resolveMsCreds, maskSecret } from './lib/config.mjs';
 import { makeToken, asc, resolveApp, editableVersion, versionLocalization, patchVersionLocalization, appInfoLocalization, patchAppInfoLocalization, upsertReviewDetail, EDITABLE, versionByString, buildsForVersion, buildById, attachBuildToVersion, versionBuild, submitVersionForReview, cancelReviewSubmission, reviewSubmissionItemIds, assetPackPlan, listEncryptionDeclarations, createEncryptionDeclaration, latestBuild, attachBuildToDeclaration, createVersionLocalization, ensureAppInfoLocalization } from './lib/asc.mjs';
-import { loadMetadata, parseMetadata, parsePolicy, POLICY_FIELDS, toAscAttrs, toPlayListing, toMsListing, TEMPLATE, FIELDS, splitPlatformKey, sectionsOf } from './lib/metadata.mjs';
+import { loadMetadata, parseMetadata, parsePolicy, POLICY_FIELDS, toAscAttrs, toPlayListing, toMsListing, TEMPLATE, FIELDS, splitPlatformKey, sectionsOf, withPrivateReviewContact } from './lib/metadata.mjs';
 import { EU27, SETS, expandTerritories, describeTerritories, parseAvailabilityPolicy, stripComments, readAvailability, applyAvailability, planAvailability } from './lib/territories.mjs';
 import { readPriceSchedule, findPricePoint, normalizePrice, setBasePrice, monetization } from './lib/pricing.mjs';
 import { LOCALES, BIG8, SOURCE_LOCALE, resolveLocales, localeName, playCode, msCode } from './lib/locales.mjs';
@@ -684,7 +684,8 @@ async function cmdMetaWith(a, app, mdPath, { dryRun, platform, createVersion, lo
   const tag = locale === SOURCE_LOCALE ? '' : c.steel(` [${locale}]`);
   step(`sync metadata → App Store Connect${tag} ${dryRun ? c.dim('(dry-run)') : ''}`);
   quip(pick(quips.meta));
-  const fields = await loadMetadata(mdPath);
+  const parsed = await loadMetadata(mdPath);
+  const fields = locale === SOURCE_LOCALE ? withPrivateReviewContact(parsed, await loadConfig()) : parsed;
   // Base fields, for appInfo and to decide whether any per-version work exists.
   // Each platform below re-resolves with its own `_ios` / `_macos` overrides.
   const { appInfo, warnings } = toAscAttrs(fields, { locale });

@@ -98,6 +98,19 @@ export function parseMetadata(md) {
   return out;
 }
 
+// The App Review phone and email are personal, so a public repo leaves them out
+// of appstore-metadata.md. They come from the environment (CI secrets) or from
+// `reviewContact` in ~/.rocket/config.json. A value written in the file wins,
+// and with none anywhere the field is left out, so ASC keeps what it has.
+export function withPrivateReviewContact(fields, cfg, env = process.env) {
+  const out = { ...fields };
+  const phone = env.ROCKET_REVIEW_PHONE || cfg?.reviewContact?.phone;
+  const email = env.ROCKET_REVIEW_EMAIL || cfg?.reviewContact?.email;
+  if (!out.review_phone && phone) out.review_phone = phone;
+  if (!out.review_email && email) out.review_email = email;
+  return out;
+}
+
 // The policy sections only (raw bodies; the commands parse them further).
 export function parsePolicy(md) {
   const out = {};
@@ -248,6 +261,8 @@ https://example.com/support
 https://example.com/privacy
 
 ## review_notes
+<!-- App Review phone and email are personal: keep them out of this file.
+     Set reviewContact in ~/.rocket/config.json (docs/metadata.md). -->
 Notes for the App Review team: how to exercise the app, any test data, and what
 to expect. Up to 4000 chars.
 
@@ -256,12 +271,6 @@ First
 
 ## review_last_name
 Last
-
-## review_phone
-+10000000000
-
-## review_email
-you@example.com
 
 ## availability
 <!-- Store policy, applied by: rocket territories {{APP}} --apply   (docs/compliance.md)

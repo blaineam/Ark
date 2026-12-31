@@ -2,7 +2,7 @@
 //   node --test lib/metadata.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMetadata, splitPlatformKey, stripHtmlComments, toAscAttrs } from './metadata.mjs';
+import { parseMetadata, splitPlatformKey, stripHtmlComments, TEMPLATE, toAscAttrs, withPrivateReviewContact } from './metadata.mjs';
 
 const md = (notes) => `# App\n\n## description\nHello\n\n## review_notes\n${notes}\n\n## whats_new\nFixes\n`;
 
@@ -99,4 +99,26 @@ test('translated files never push review overrides', () => {
   assert.equal('notes' in a.review, false);
   assert.equal(a.version.description, 'iOS copy.');
   assert.deepEqual(a.overrides, ['description_ios']);
+});
+
+test('the review phone and email come from the environment, then the private config', () => {
+  const cfg = { reviewContact: { phone: '+10000000001', email: 'cfg@example.com' } };
+  const env = { ROCKET_REVIEW_PHONE: '+10000000002' };
+  const f = withPrivateReviewContact({ review_first_name: 'A' }, cfg, env);
+  assert.deepEqual(toAscAttrs(f).review, { contactFirstName: 'A', contactPhone: '+10000000002', contactEmail: 'cfg@example.com' });
+});
+
+test('a review contact written in the file wins over the private one', () => {
+  const f = withPrivateReviewContact({ review_phone: '+10000000003' }, { reviewContact: { phone: '+10000000001' } }, {});
+  assert.equal(f.review_phone, '+10000000003');
+});
+
+test('with no review contact anywhere the fields are not sent, so ASC keeps its own', () => {
+  assert.deepEqual(withPrivateReviewContact({ name: 'X' }, null, {}), { name: 'X' });
+});
+
+test('the template asks for no phone or email, and its note never reaches ASC', () => {
+  const f = parseMetadata(TEMPLATE);
+  assert.equal('review_phone' in f || 'review_email' in f, false);
+  assert.equal(/<!--/.test(f.review_notes), false);
 });
