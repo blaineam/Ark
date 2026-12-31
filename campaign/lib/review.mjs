@@ -1,7 +1,7 @@
 // The one look: every post of a release on one page, in the order it goes out, with its words for each network.
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const NAMES = { x: 'X', bluesky: 'Bluesky', threads: 'Threads', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', youtube: 'YouTube', tiktok: 'TikTok', pinterest: 'Pinterest' };
-const PLACES = { mac: 'Mac', windows: 'Windows', linux: 'Linux', android: 'Android', tv: 'Apple TV', watch: 'Apple Watch', vision: 'Vision Pro' };
+const PLACES = { mac: 'Mac', windows: 'Windows', linux: 'Linux', android: 'Android', tv: 'Apple TV', watch: 'Apple Watch', vision: 'Vision Pro', page: 'the web page' };
 
 export const list = (names) => new Intl.ListFormat('en').format(names);
 export const whenOf = (post) => {
@@ -22,8 +22,8 @@ export function reviewPage(c, look = {}) {
     const tall = ['instagram', 'youtube', 'tiktok'], wide = ['x', 'threads', 'facebook', 'linkedin'];
     return `<section><h2>${esc(p.name ?? p.id)}</h2><p class="when">${esc(whenOf(p))}</p>
 <div class="clips">${[clip('feed', esc(goes(wide))), clip('tall', esc(goes(tall)))].filter(Boolean).join('')}</div>
-${p.networks.includes('bluesky') && m.feed ? `<div class="stills">${m.feed.stills.slice(0, 4).map((f) => `<img src="${esc(f)}" alt="" loading="lazy">`).join('')}</div><p class="cap">Bluesky takes these pictures instead of the video</p>` : ''}
-<div class="words">${[...groups].map(([t, ns]) => `<div><h3>${esc(list(ns))}</h3><p>${esc(t)}</p></div>`).join('')}</div>${p.networks.includes('youtube') && p.youtubeTitle ? `<p class="cap">YouTube title: ${esc(p.youtubeTitle)}</p>` : ''}</section>`;
+${p.networks.includes('bluesky') && m.feed ? `<div class="stills">${m.feed.stills.slice(0, 4).map((f) => `<img src="${esc(f)}" alt="">`).join('')}</div><p class="cap">Bluesky takes these pictures instead of the video</p>` : ''}
+<div class="words">${[...groups].map(([t, ns]) => `<div><h3>${esc(list(ns))}</h3><p>${esc(t)}</p></div>`).join('')}</div>${p.networks.includes('youtube') && p.youtubeTitle ? `<p class="cap">YouTube title: ${esc(p.youtubeTitle)}${c.madeForKids == null ? '' : c.madeForKids ? '. Made for kids.' : '. Not made for kids.'}</p>` : ''}</section>`;
   }).join('\n');
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(c.app)} ${esc(c.version)} campaign</title>

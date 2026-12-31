@@ -34,6 +34,7 @@ Keep it private: it holds what you are about to say. `campaign` reads:
 |---|---|
 | `app`, `slug` | the name, and the short name used in files |
 | `platforms` | `{ "windows": { "store": "github", "id": "you/app", "files": ["windows"] }, "ios": { "store": "apple", "id": "123456789" } }`, as in Shoutfetti (`apple`, `play`, `microsoft`, `github`, `manual`); `minimum` when a platform counts from another version |
+| `platforms.page` | `{ "store": "manual" }`: a post that names `page` also waits until somebody says the web page it links to is up to date |
 | `networks`, `links`, `never` | where it posts, what it may link to, and patterns it may never say, each with a reason |
 | `cadence` | `{ "posts": 4, "gapHours": 24, "hours": [9], "timeZone": "America/Los_Angeles" }` |
 | `look` | `font` (from Google Fonts), `ink`, `text`, `accent`, `glow`, `background` (CSS gradient), `music` (a Tom style) |
