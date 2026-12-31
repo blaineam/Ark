@@ -68,11 +68,11 @@ const metalOf = (color) => ({ silver: '#dcdcdc', black: '#3b3a3d', graphite: '#5
 /** One page that can draw any moment of the shot. Everything it needs is in it: the model, the light, the screens. */
 export function shotPage({ width, height, background, look, model, bin, screens }) {
   return `<!doctype html><meta charset="utf-8"><style>*{margin:0}body{width:${width}px;height:${height}px;overflow:hidden;background:${background}}
-canvas{position:absolute;inset:0;width:${width}px;height:${height}px;filter:drop-shadow(0 34px 38px rgba(0,0,0,.5))}</style><canvas id="c" width="${width}" height="${height}"></canvas>
+canvas{position:absolute;inset:0;width:${width}px;height:${height}px}#d{top:34px;opacity:.5}</style><canvas id="d" width="${width / 8}" height="${height / 8}"></canvas><canvas id="c" width="${width}" height="${height}"></canvas>
 <script>
 const gl=c.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
 const VS=\`#version 300 es
-precision highp float;uniform mat3 turn;uniform mat2 place;uniform float unit,perMM,lens;uniform vec2 center,canvas;
+precision highp float;invariant gl_Position;uniform mat3 turn;uniform mat2 place;uniform float unit,perMM,lens;uniform vec2 center,canvas;
 in vec3 pos;in vec3 normal;in vec2 mats;in vec2 uv;out vec3 vN;out vec3 vEye;out vec2 vUV;out float vShade;flat out float vMat;
 void main(){vec3 p=turn*(pos*unit*perMM);float w=1.0-p.z/lens;vec2 q=place*p.xy+center*w;
 gl_Position=vec4(q.x/canvas.x*2.0-w,w-q.y/canvas.y*2.0,2.0*(1000.0-p.z)*0.00055-w,w);
@@ -82,26 +82,32 @@ precision highp float;precision highp int;
 \`+${JSON.stringify(look).replace(/</g, '\\u003c')}+\`
 in vec3 vN;in vec3 vEye;in vec2 vUV;in float vShade;flat in float vMat;out vec4 frag;uniform sampler2D shot;uniform vec2 cover;uniform mat2 way;uniform vec3 metal;uniform float gloss,glare;
 void main(){StudioLook k;k.metal=metal;k.back=metal;k.ring=metal;k.band=metal;k.gloss=gloss;k.reflect=glare;frag=studioShade(vMat,vN,vEye,vUV,vShade,texture(shot,way*(vUV-0.5)*cover+0.5).rgb,k);}\`;
-const pr=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(h));gl.attachShader(pr,h)}
-gl.linkProgram(pr);gl.useProgram(pr);const U=n=>gl.getUniformLocation(pr,n),A=n=>gl.getAttribLocation(pr,n);
+// First only how far away everything is, then the light, once for each point that is really seen: the light is the slow part.
+const NONE=\`#version 300 es
+precision mediump float;out vec4 frag;void main(){frag=vec4(0);}\`;
+const link=fs=>{const pr=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(h));gl.attachShader(pr,h)}
+ ['pos','mats','normal','uv'].forEach((n,i)=>gl.bindAttribLocation(pr,i,n));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(pr));return pr};
+const far=link(NONE),lit=link(FS),U=n=>gl.getUniformLocation(now,n);let now=lit;
 const m=${JSON.stringify(model)},bin=Uint8Array.from(atob("${bin}"),x=>x.charCodeAt(0));
 gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,bin.subarray(0,m.vertexCount*16),gl.STATIC_DRAW);
-for(const[n,k,t,nm,o]of[['pos',3,gl.SHORT,false,0],['mats',2,gl.UNSIGNED_BYTE,true,6],['normal',3,gl.BYTE,true,8],['uv',2,gl.UNSIGNED_SHORT,true,12]]){const a=A(n);if(a<0)continue;gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,k,t,nm,16,o)}
+for(const[a,k,t,nm,o]of[[0,3,gl.SHORT,false,0],[1,2,gl.UNSIGNED_BYTE,true,6],[2,3,gl.BYTE,true,8],[3,2,gl.UNSIGNED_SHORT,true,12]]){gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,k,t,nm,16,o)}
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,bin.subarray(m.vertexCount*16),gl.STATIC_DRAW);
 gl.enable(gl.DEPTH_TEST);const aniso=gl.getExtension('EXT_texture_filter_anisotropic');
 const lin=h=>[1,3,5].map(i=>(parseInt(h.slice(i,i+2),16)/255)**2.2),SCREENS=${JSON.stringify(screens)};
 window.ready=Promise.all(SCREENS.map(async s=>{const im=new Image();im.src=s.src;await im.decode();const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.generateMipmap(gl.TEXTURE_2D);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,8);s.tex=t;s.wide=im.width>im.height;s.aspect=s.wide?im.height/im.width:im.width/im.height}));
-window.draw=list=>{const W=c.width,H=c.height,R=Math.PI/180,k=7.2;gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+window.draw=list=>{gl.colorMask(true,true,true,true);const W=c.width,H=c.height,R=Math.PI/180,k=7.2;gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
  for(const{screen,pose}of list){const s=SCREENS[screen],a=pose.tx*R,b=pose.ty*R,r=pose.rot*R,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),z=pose.size*W/${width},q=m.screenAspect,ta=s.aspect;
- gl.clear(gl.DEPTH_BUFFER_BIT);gl.uniformMatrix3fv(U('turn'),false,[cb,sa*sb,-ca*sb,0,ca,sa,sb,-sa*cb,ca*cb]);
+ gl.clear(gl.DEPTH_BUFFER_BIT);for(now of[far,lit]){gl.useProgram(now);gl.colorMask(now===lit,now===lit,now===lit,now===lit);gl.depthFunc(now===lit?gl.LEQUAL:gl.LESS);gl.uniformMatrix3fv(U('turn'),false,[cb,sa*sb,-ca*sb,0,ca,sa,sb,-sa*cb,ca*cb]);
  gl.uniformMatrix2fv(U('place'),false,[z*Math.cos(r),z*Math.sin(r),-z*Math.sin(r),z*Math.cos(r)]);
  gl.uniform1f(U('unit'),${model.unit});gl.uniform1f(U('perMM'),k);gl.uniform1f(U('lens'),1700);gl.uniform2f(U('center'),W*pose.x/100,H*pose.y/100);gl.uniform2f(U('canvas'),W,H);
  gl.uniform3fv(U('metal'),lin(s.metal));gl.uniform1f(U('gloss'),0.35);gl.uniform1f(U('glare'),0.32);
  // A picture lying on its side is stood up in the phone, which is itself turned on its side.
  const cx=ta>q?q/ta:1,cy=ta>q?1:ta/q;gl.uniform2f(U('cover'),s.wide?cy:cx,s.wide?cx:cy);gl.uniformMatrix2fv(U('way'),false,s.wide?[0,-1,1,0]:[1,0,0,1]);
- gl.bindTexture(gl.TEXTURE_2D,s.tex);gl.drawElements(gl.TRIANGLES,m.indexCount,gl.UNSIGNED_SHORT,0)}};
+ gl.bindTexture(gl.TEXTURE_2D,s.tex);gl.drawElements(gl.TRIANGLES,m.indexCount,gl.UNSIGNED_SHORT,0)}}
+ // Its shadow, drawn small and soft, because a wide blur at full size takes longer than the phone.
+ const q=d.getContext('2d');q.globalCompositeOperation='copy';q.filter='blur(4.8px)';q.drawImage(c,0,0,d.width,d.height);q.filter='none';q.globalCompositeOperation='source-in';q.fillStyle='#000';q.fillRect(0,0,d.width,d.height)};
 </script>`;
 }
 
