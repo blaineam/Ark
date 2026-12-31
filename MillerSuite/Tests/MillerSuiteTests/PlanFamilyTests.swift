@@ -113,4 +113,21 @@ import Foundation
         #expect(try await shared.load(family: .utility) == nil)
         #expect(try await shared.load(family: .game) == nil)
     }
+
+    /// The whole path with several places to keep a plan: each holds a different one, as after buying on two devices.
+    @Test func plansKeptInDifferentPlacesAllReachEveryPlace() async throws {
+        let one = try s.verifier().verify(transactionJWS: suite.transaction, renewalJWS: nil, at: t0)
+        let other = try s.verifier().verify(transactionJWS: playerWon.transaction, renewalJWS: nil, at: t0)
+        let first = InMemoryEntitlementStore(name: "first", value: one), second = InMemoryEntitlementStore(name: "second", value: other)
+        let a = access([first, second])
+        await a.refresh()
+        for id in [Self.utility, Self.otherUtility, Self.game] { #expect(await a.covers(bundleID: id)) }
+        #expect(await a.grants(.neonClub))
+        for store in [first, second] {
+            let alone = access([store])
+            await alone.refresh()
+            #expect(await alone.covers(bundleID: Self.utility))
+            #expect(await alone.covers(bundleID: Self.game))
+        }
+    }
 }
