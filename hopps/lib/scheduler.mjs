@@ -68,6 +68,9 @@ export function isDue(c) {
   if (!r?.last_start) return true;
   // A source waiting on setup re-checks every few minutes, so finishing
   // `hopps setup` takes effect right away instead of after its normal cadence.
+  // A source that was cut short names its own time to come back for the rest.
+  const again = Date.parse(c.retryAt?.() || '');
+  if (again <= Date.now() && again > Date.parse(r.last_start)) return true;
   const every = (r.status === 'skipped' ? 3 : c.meta.everyMinutes) * 60_000;
   return Date.now() - Date.parse(r.last_start) >= every;
 }

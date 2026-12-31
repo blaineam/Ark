@@ -134,7 +134,7 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
 | Microsoft Store | Partner Center analytics | acquisitions by **device type** / OS / market, ratings, reviews + replies, failure hits |
 | Website | Cloudflare GraphQL (edge logs) | site page views/uniques/countries; per-app-page views by **referrer**, device type, country, next to ASC web-referrer page views |
 | Social | **public profile pages — no API keys** (plain fetch for YouTube, headless Chrome for Instagram + Product Hunt, the FxTwitter public mirror for X) | per-video views, followers/posts over time, every Product Hunt launch's votes/comments/daily-weekly-monthly rank, attributed to apps by name |
-| Security | GitHub, through the `gh` CLI's own sign-in, every 3 hours · an audit file you keep in a private place | per app: open library, code-scan and leaked-key alerts, when each scan last finished, and what your own code audits found, as red / yellow / unknown / green |
+| Security | GitHub, through the `gh` CLI's own sign-in, every 3 hours, one read at a time (after a "slow down" only the gaps, minutes later) · an audit file you keep in a private place | per app: open library, code-scan and leaked-key alerts, when each scan last finished, and what your own code audits found, as red / yellow / unknown / green |
 | Support | **read-only** IMAP (Inbox + Archive; iCloud by default) | "Send Feedback" mail with the subject `<App> — <Bug Report\|Feature Request\|Question>`, replies (threaded onto the ticket), and mail to per-app aliases on your domain → tickets, with app version, OS, device and language when the mail's footer lists them |
 
 ## Time ranges, history and reports

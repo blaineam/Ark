@@ -131,3 +131,48 @@ test('repository names come only from GitHub remotes; the audit path cannot clim
   assert.equal(asked, 'repos/example/private/contents/user/a%20b.json?ref=x%26y');
   await assert.rejects(readAudit({ repo: '-x', path: 'a' }), /needs/);
 });
+
+test('GitHub says "slow down": the pass stops, keeps what it read, and comes back only for the gaps', async () => {
+  open(':memory:'); exec("DELETE FROM snapshots WHERE source = 'security'");
+  const { retryAt } = await import('./collectors/security.mjs'), { isDue } = await import('./scheduler.mjs');
+  const file = join(process.env.HOPPS_HOME, 'round.json'), names = ['a', 'b', 'c', 'd'];
+  writeFileSync(file, JSON.stringify({ owner: 'example', apps: names.map((id) => ({ id, name: id, group: 'app', repos: [id], checks: checks() })), findings: [] }));
+  let clock = NOW, budget = 8, busy = 0, most = 0; const asked = [];
+  const base = answers();
+  const api = async (path) => {
+    if (path === 'rate_limit') return { status: 200, body: { resources: { core: { remaining: 4000, reset: NOW / 1000 } } } };
+    most = Math.max(most, ++busy); await new Promise((r) => setTimeout(r, 1)); busy--;
+    if (budget-- <= 0) return { status: 403, message: 'You have exceeded a secondary rate limit' };
+    asked.push(path.split('/')[2].split('?')[0]); return base(path);
+  };
+  const go = () => collect({ cfg: { security: { audit: { file } } }, apps: [], api, pause: 0, clock: () => clock });
+  const missing = () => P.current([], clock).apps.filter((x) => x.checks.libs.r !== 'ok' || x.checks.code.r !== 'ok').map((x) => x.name).sort();
+  assert.match(await go(), /1 of 4 repositories read\. GitHub asked for a pause/);
+  assert.equal(most, 1, 'one read at a time');
+  assert.deepEqual(missing(), ['b', 'c', 'd']);
+  assert.equal(retryAt(), new Date(NOW + 5 * 60_000).toISOString(), 'back in 5 minutes, not 3 hours');
+  assert.ok(budget >= -2, 'it stops asking after the first refusal');
+  // still limited: it waits longer, and nothing already read is lost
+  clock += 5 * 60_000; budget = 0; await go();
+  assert.equal(retryAt(), new Date(clock + 10 * 60_000).toISOString()); assert.deepEqual(missing(), ['b', 'c', 'd']);
+  // the rest fits now; "a" isn't asked again
+  clock += 10 * 60_000; budget = 1000; asked.length = 0; await go();
+  assert.ok(!asked.includes('a')); assert.deepEqual(missing(), []); assert.equal(retryAt(), null);
+  // the next round reads everything, and a cut-off round starts with the oldest
+  clock += 3 * 3600_000; asked.length = 0; await go(); assert.deepEqual([...new Set(asked)].sort(), names);
+  // the scheduler comes back at the named time
+  exec("INSERT OR REPLACE INTO runs (source, status, last_start) VALUES ('security', 'ok', ?)", new Date(Date.now() - 10 * 60_000).toISOString());
+  const c = (at) => ({ meta: { name: 'security', everyMinutes: 180 }, retryAt: () => at });
+  assert.equal(isDue(c(new Date(Date.now() - 1000).toISOString())), true);
+  assert.equal(isDue(c(new Date(Date.now() + 60_000).toISOString())), false);
+  assert.equal(isDue(c(new Date(Date.now() - 20 * 60_000).toISOString())), false); assert.equal(isDue(c(null)), false);
+});
+
+test('with too little of the hour left it asks for nothing and waits for the reset', async () => {
+  open(':memory:'); exec("DELETE FROM snapshots WHERE source = 'security'");
+  const { retryAt } = await import('./collectors/security.mjs');
+  const file = join(process.env.HOPPS_HOME, 'low.json'); writeFileSync(file, JSON.stringify({ owner: 'example', apps: [{ id: 'a', name: 'a', group: 'app', repos: ['a'], checks: checks() }], findings: [] }));
+  let n = 0; const reset = NOW + 20 * 60_000;
+  await collect({ cfg: { security: { audit: { file } } }, apps: [], pause: 0, clock: () => NOW, api: async (p) => { if (p === 'rate_limit') return { status: 200, body: { resources: { core: { remaining: 3, reset: reset / 1000 } } } }; n++; return { status: 200, body: [] }; } });
+  assert.equal(n, 0); assert.equal(retryAt(), new Date(reset + 60_000).toISOString());
+});
