@@ -39,7 +39,7 @@ Keep it private: it holds what you are about to say. `campaign` reads:
 | `cadence` | `{ "posts": 4, "gapHours": 24, "hours": [9], "timeZone": "America/Los_Angeles" }` |
 | `look` | `font` (from Google Fonts), `ink`, `text`, `accent`, `glow`, `background` (CSS gradient), `music` (a Tom style) |
 | `end` | the last card: `title`, `line`, `small`, `link` |
-| `accounts`, `madeForKids`, `youtubeCategory` | which account a network uses when there are several, and the two answers YouTube asks for (28, science and technology, unless you say; games are 20) |
+| `accounts`, `madeForKids`, `youtubeCategory` | which account a network uses when there are several (a name, or `all`), and the two answers YouTube asks for (28, science and technology, unless you say; games are 20) |
 | `audience`, `voice` | read by whoever drafts the words |
 
 A campaign lists `clips` (scenes of `look`, `lines`, `shots`) and `posts` (`platforms`, `networks`, `afterDays`, `clip`,

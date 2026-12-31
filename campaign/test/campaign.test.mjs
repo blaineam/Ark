@@ -63,6 +63,10 @@ test('push uploads once, gives each network what it takes, and never asks to app
   const fake = async (url, init) => { calls.push([init.method, new URL(url).pathname]); if (url.includes('/media?')) return Response.json({ id: calls.length }, { status: 201 }); fake.body = JSON.parse(init.body); return Response.json({ id: 7 }); };
   await push(dir, { SHOUTFETTI_URL: 'https://post.example', SHOUTFETTI_TOKEN: 't' }, fake);
   assert.deepEqual(calls.map((c) => c.join(' ')), ['POST /api/social/media', 'POST /api/social/media', 'POST /api/social/media', 'POST /api/social/releases']);
-  assert.deepEqual(fake.body.posts[0].parts.map((p) => [p.network, p.media]), [['x', [2]], ['bluesky', [3]], ['instagram', [1]]]);
+  assert.deepEqual(fake.body.posts[0].parts.map((p) => [p.network, p.media]), [['x', [1]], ['bluesky', [2]], ['instagram', [3]]]);
+  // The number the release really got replaces the one it was drawn for.
+  await push(dir, { SHOUTFETTI_URL: 'https://post.example', SHOUTFETTI_TOKEN: 't', CAMPAIGN_VERSION: '9.8.7' }, fake);
+  assert.equal(fake.body.version, '9.8.7');
+  await assert.rejects(push(dir, { SHOUTFETTI_URL: 'https://post.example', SHOUTFETTI_TOKEN: 't', CAMPAIGN_VERSION: 'soon' }, fake), /version/);
   await assert.rejects(push(dir, { SHOUTFETTI_URL: 'http://post.example', SHOUTFETTI_TOKEN: 't' }, fake), /https/);
 });
