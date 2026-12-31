@@ -43,4 +43,4 @@ Keep it private: it holds what you are about to say. `campaign` reads:
 
 A campaign lists `clips` (scenes of `look`, `lines`, `shots`) and `posts` (`platforms`, `networks`, `afterDays`, `clip`,
 `text`, and `texts` for a network that needs its own words). `*Stars*` colour a line.
-Looks: `laptop`, `laptop-close`, `window`, `phone`, `phones`, `laptop-phone`, `tablet`, `tablet-phone`.
+Looks: `laptop`, `laptop-close`, `window`, `phone`, `phone-whole`, `phones`, `laptop-phone`, `tablet`, `tablet-phone`.

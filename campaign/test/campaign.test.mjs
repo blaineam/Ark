@@ -36,7 +36,7 @@ test('clips are held to the frame rule and to short lines', () => {
   assert.match(checkCampaign(d, plan).join(' '), /over 24 letters/);
 });
 test('every look has a pose for each of its devices, in both shapes, and always moves', () => {
-  for (const look of ['laptop', 'laptop-close', 'window', 'phone', 'phones', 'laptop-phone', 'tablet', 'tablet-phone']) for (const shape of ['tall', 'feed']) {
+  for (const look of ['laptop', 'laptop-close', 'window', 'phone', 'phone-whole', 'phones', 'laptop-phone', 'tablet', 'tablet-phone']) for (const shape of ['tall', 'feed']) {
     const tracks = tracksOf(poses(look, shape), 2400);
     assert.ok(tracks.length);
     for (const t of tracks) { const times = t.keyframes.map((k) => k.time); assert.deepEqual(times, [...times].sort((a, b) => a - b)); assert.ok(times.at(-1) <= 2400 && t.keyframes.every((k) => Number.isFinite(k.value))); }

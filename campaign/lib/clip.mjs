@@ -25,7 +25,9 @@ export function poses(look, shape) {
     laptop: [{ from: { y: y + 46, tiltX: 34, tiltY: -10, scale: 1.72 }, rest: { x: 50, y, tiltX: 9, tiltY: -9, scale: 2.02 }, drift: { tiltX: 4, tiltY: 9, scale: 2.1 } }],
     'laptop-close': [{ from: { x: 118, tiltY: 34 }, rest: { x: 56, y, tiltX: 5, tiltY: 13, scale: 2.5 }, drift: { x: 47, tiltY: -6, scale: 2.42 } }],
     window: [{ from: { y: y + 46, tiltX: 30, scale: 1.45 }, rest: { x: 50, y, tiltX: 8, tiltY: -10, scale: 1.7 }, drift: { tiltX: 3, tiltY: 8, scale: 1.76 } }],
-    phone: [{ from: { x: 120, tiltY: -52, rotation: 8 }, rest: { x: 50, y: tall ? 61 : 72, tiltX: 6, tiltY: -20, rotation: 0, scale: tall ? 1.18 : 1.05 }, drift: { tiltX: 2, tiltY: 16, scale: tall ? 1.24 : 1.1 } }],
+    phone: [{ from: { x: 120, tiltY: -52, rotation: 8 }, rest: { x: 50, y: tall ? 68 : 83, tiltX: 6, tiltY: -20, rotation: 0, scale: tall ? 1.06 : 0.98 }, drift: { tiltX: 2, tiltY: 16, scale: tall ? 1.1 : 1.02 } }],
+    // The whole phone, for a screen whose news is at the bottom.
+    'phone-whole': [{ from: { x: 120, tiltY: -52, rotation: 8 }, rest: { x: 50, y: tall ? 63 : 64, tiltX: 6, tiltY: -20, rotation: 0, scale: tall ? 0.98 : 0.68 }, drift: { tiltX: 2, tiltY: 16, scale: tall ? 1.02 : 0.7 } }],
     phones: [
       { from: { x: -30, tiltY: 50, rotation: -10 }, rest: { x: 29, y: tall ? 60 : 72, tiltX: 4, tiltY: 18, rotation: -4, scale: tall ? 0.9 : 0.8 }, drift: { y: tall ? 58 : 70, tiltY: 9 } },
       { from: { x: 130, tiltY: -50, rotation: 10 }, rest: { x: 71, y: tall ? 64 : 76, tiltX: 4, tiltY: -18, rotation: 4, scale: tall ? 0.9 : 0.8 }, drift: { y: tall ? 66 : 78, tiltY: -9 } },
