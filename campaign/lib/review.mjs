@@ -1,10 +1,13 @@
 // The one look: every post of a release on one page, in the order it goes out, with its words for each network.
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const NAMES = { x: 'X', bluesky: 'Bluesky', threads: 'Threads', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', youtube: 'YouTube', tiktok: 'TikTok', pinterest: 'Pinterest' };
-const PLACES = { ios: 'iPhone and iPad', mac: 'Mac', windows: 'Windows', linux: 'Linux', android: 'Android', tv: 'Apple TV', watch: 'Apple Watch', vision: 'Vision Pro' };
+const PLACES = { mac: 'Mac', windows: 'Windows', linux: 'Linux', android: 'Android', tv: 'Apple TV', watch: 'Apple Watch', vision: 'Vision Pro' };
 
 export const list = (names) => new Intl.ListFormat('en').format(names);
-export const whenOf = (post) => `${post.afterDays === 0 ? 'The day' : `${post.afterDays} day${post.afterDays === 1 ? '' : 's'} after`} ${list(post.platforms.map((p) => PLACES[p] ?? p))} ${post.platforms.length === 1 ? 'has' : 'have'} it`;
+export const whenOf = (post) => {
+  const places = post.platforms.flatMap((p) => p === 'ios' ? ['iPhone', 'iPad'] : [PLACES[p] ?? p]);
+  return `${post.afterDays === 0 ? 'The day' : `${post.afterDays} day${post.afterDays === 1 ? '' : 's'} after`} ${list(places)} ${places.length === 1 ? 'has' : 'have'} it`;
+};
 
 export function reviewPage(c, look = {}) {
   const accent = /^#[0-9a-f]{3,8}$/i.test(look.accent ?? '') ? look.accent : '#9ab4ff';
