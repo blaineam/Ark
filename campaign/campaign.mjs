@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 📣 Campaign: a release's social posts, made from its changelog, its real screens and one private plan per app.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -14,6 +14,7 @@ const HELP = `campaign: a release's social posts, made from its changelog and it
   campaign changes --changelog <file> --tag <tag>        what the release brings, and whether it deserves posts
   campaign check   <campaign.json> --plan <plan.json>    the words, the frames and the platforms, before anything is drawn
   campaign make    <campaign.json> --plan <plan.json> --shots <dir> --out <dir> [--icon icon.png] [--only clip,clip] [--shape feed]
+  campaign gather  <dir> --plan <plan.json> --out <dir>  clips drawn on several machines, put together
   campaign push    <dir>                                 hand a finished campaign to Shoutfetti, where it waits for a yes
 
 "make" needs Monkr and Tom: MONKR_DIR and TOM_DIR, or --monkr and --tom. Nothing here posts anything.
@@ -87,6 +88,11 @@ async function make() {
       (made[id] ??= {})[shape] = { file: `media/${basename(file)}`, stills: done.stills.map((s) => `media/${basename(s)}`), seconds: done.seconds, music: { maker: 'Tom', style: done.music.style, seed: done.music.seed } };
     }
   }
+  await finish(out, campaign, plan, made);
+}
+
+/** Writes the finished campaign and its one page to look at. */
+async function finish(out, campaign, plan, made) {
   const finished = { ...campaign, slug: plan.slug, gates: Object.fromEntries([...new Set(campaign.posts.flatMap((p) => p.platforms))].map((p) => [p, plan.platforms[p]])), cadence: plan.cadence, accounts: plan.accounts, madeForKids: plan.madeForKids, made };
   // What a yes is given to: the words, the order, the networks and the exact files. Change any of it and it needs a new yes.
   const files = {};
@@ -95,6 +101,24 @@ async function make() {
   await writeFile(join(out, 'campaign.json'), JSON.stringify(finished, null, 2));
   await writeFile(join(out, 'review.html'), reviewPage(finished));
   console.log(`✓ ${out}/campaign.json and review.html. Nothing has been posted.`);
+}
+
+/** Clips drawn on several machines at once, put together as one campaign. */
+async function gather() {
+  const plan = await json(need('plan')), from = resolve(rest[1] ?? die('which folder?')), out = resolve(need('out'));
+  const parts = (await readdir(from, { recursive: true })).filter((f) => basename(f) === 'campaign.json').map((f) => dirname(join(from, f)));
+  if (!parts.length) die('nothing to put together');
+  await mkdir(join(out, 'media'), { recursive: true });
+  const made = {};
+  let campaign;
+  for (const part of parts) {
+    campaign = await json(join(part, 'campaign.json'));
+    for (const [id, shapes] of Object.entries(campaign.made)) made[id] = { ...made[id], ...shapes };
+    await cp(join(part, 'media'), join(out, 'media'), { recursive: true });
+  }
+  const missing = [...new Set(campaign.posts.map((p) => p.clip))].flatMap((id) => Object.keys(SHAPES).filter((shape) => !made[id]?.[shape]).map((shape) => `${id} (${shape})`));
+  if (missing.length) die(`not drawn: ${missing.join(', ')}`);
+  await finish(out, campaign, plan, made);
 }
 
 const commands = {
@@ -110,6 +134,7 @@ const commands = {
     console.log('✓ ready to be drawn');
   },
   make,
+  gather,
   async push() { await push(resolve(rest[1] ?? die('which folder?'))); },
 };
 
