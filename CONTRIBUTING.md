@@ -1,4 +1,17 @@
-# Contributing
+# Come and help
+
+Thanks for looking below deck. Bug reports, ideas and code are all welcome, and you don't need to be an expert.
+
+**Found a bug or have an idea?** [Open an issue](https://github.com/blaineam/ark/issues). Say which tool, what you did, what
+you expected and what happened instead. Please take keys, app names and store data out of any log you paste.
+
+**Want to change the code?** Send a pull request. Small, focused changes are the easiest to review. For something big, open an
+issue first so that nobody's work goes to waste.
+
+**Found a security problem?** Please don't open an issue. Use **Report a vulnerability** on the repository's **Security** tab.
+[SECURITY.md](SECURITY.md) has the details.
+
+Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md). The short version: be kind.
 
 ## Ground rules
 
@@ -27,4 +40,6 @@ node --test screenshots/lib/display-types.test.mjs
 
 ## Licensing
 
-Contributions are accepted under the project license, AGPL-3.0-only.
+Contributions are accepted under the project license, AGPL-3.0-only. Outside
+contributions also need the [contributor agreement](CLA.md): tick its box in your pull request. If any part comes from someone
+else, say so, and say under which license. The name, icon and artwork are not licensed: see [TRADEMARKS.md](TRADEMARKS.md).

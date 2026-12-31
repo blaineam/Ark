@@ -92,7 +92,7 @@ export default {
 
 Every suite object has a `type` (below), an optional `description`, an optional
 `tags: [...]`, and — if it needs credentials — `secrets: ['ENV_NAME', …]`
-(names only; see [Secrets](#secrets-bulletproof-by-design)).
+(names only; see [Secrets](#secrets--bulletproof-by-design)).
 
 ### Suite types
 
