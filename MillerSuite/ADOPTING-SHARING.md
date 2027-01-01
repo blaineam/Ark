@@ -71,7 +71,8 @@ The app's family comes from `catalog` and the running bundle id. Where the two d
 - Delete custom keychain stores; the standard set covers the Mac data-protection keychain.
 - In a debug build, log `SuiteSharing.configurationProblems()`. A store the build cannot use is also named in
   `access.lastErrors`.
-- A custom `SuiteOwnSource` should return refunded lifetimes from `revokedTransactions()`.
+- A custom `SuiteOwnSource` should return refunded lifetimes and refunded subscription transactions from
+  `revokedTransactions()`, and nothing when StoreKit does not answer.
 - Do not read entitlements with `dlsym("SecTaskCreateFromSelf")`: App Review can treat it as private API.
 
 ## 4. Package copy and registry
@@ -92,7 +93,12 @@ group or iCloud.
 
 - A Mac copy that has not updated reads the old file keychain, which the standard set does not write; it gets the
   purchase from iCloud, if it uses iCloud.
-- A refund of a lifetime is learned by the app that sold it. Until that app is opened again, other apps still
-  honour their stored copy.
+- A refund is learned by the app that sold the purchase. Until that app is opened again, other apps still honour
+  their stored copy: a subscription until it ends, a lifetime until then. Keep `Transaction.updates` running and
+  call `refresh()` from it, so that opening the app is enough.
+- A refund takes back the one period it was for. A copy of an earlier period that was set to renew keeps its 16 days
+  past the end.
+- Purchases made with StoreKit Testing in Xcode are not counted: Xcode signs them with its own certificate, not
+  Apple's. Test the suite plans with a stub `SuiteTrust`, or in the sandbox.
 - Older package copies ignore shared refunds.
 - Older package copies reject Ultimate Lifetime, and may overwrite it in the shared places with a lesser plan.
