@@ -16,7 +16,7 @@
 // Channels are independent: a failing ntfy server never holds up Web Push, and the other way round.
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { all, get, exec, now } from './db.mjs';
+import { all, get, exec, now, kvGet, kvSet } from './db.mjs';
 import { log } from './brand.mjs';
 
 export const TYPES = {
@@ -140,6 +140,22 @@ export function warmVapid() {
 // What a request handler may use: the key if it's loaded, else null (and a load is started).
 export function vapidKeysNow() { if (!cachedKeys) warmVapid(); return cachedKeys; }
 
+// A subscription only accepts the key it was made with. Two nodes that ended up with a key each (one was made while the
+// other couldn't be reached) leave every device deaf to one of them, so when a push service says the key is the wrong one,
+// the other nodes' keys are tried, and the one that fits is remembered for that device.
+const WRONG_KEY = /VapidPkHashMismatch|do not correspond|public key (used|mismatch)|vapid.{0,40}mismatch/i;
+export const MADE_WITH_OTHER_KEY = 'made with an earlier key';
+let peerKeys = null, askKeys = null; // tests swap the asking
+export function _setPeerKeys(fn) { askKeys = fn; peerKeys = null; }
+async function otherKeys(own) {
+  if (!peerKeys || Date.now() - peerKeys.at > 10 * 60_000) {
+    const ask = askKeys || (async () => { const cfg = await (await import('./config.mjs')).loadConfig(); return (await import('./mesh.mjs')).askAllPeers(cfg, '/api/mesh/vapid'); });
+    peerKeys = { at: Date.now(), list: (await ask().catch(() => [])).map(parseKeys).filter(Boolean) };
+  }
+  return peerKeys.list.filter((k) => k.publicKey !== own.publicKey);
+}
+const keyOf = () => { try { return JSON.parse(kvGet('push-key-of') || '{}'); } catch { return {}; } };
+
 async function subject() {
   const { loadConfig } = await import('./config.mjs');
   const cfg = await loadConfig();
@@ -163,7 +179,18 @@ export async function pushTo(row, payload, { keys, transport, empty = false } = 
   keys ||= await warmVapid();
   if (!keys) throw new Error('no VAPID key yet — open Settings › Notifications on the Mac dashboard once');
   try {
-    const r = await wp.sendPush({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, empty ? null : payload, { keys, subject: await subject(), urgency: HIGH.has(payload.type) ? 'high' : 'normal', transport });
+    const id = deviceId(row.endpoint), sub = await subject();
+    const send = (k) => wp.sendPush({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, empty ? null : payload, { keys: k, subject: sub, urgency: HIGH.has(payload.type) ? 'high' : 'normal', transport });
+    const wrong = (x) => x.status >= 400 && x.status < 500 && x.status !== 404 && x.status !== 410 && WRONG_KEY.test(x.body || '');
+    const remembered = keyOf()[id], first = (remembered && remembered !== keys.publicKey && (await otherKeys(keys)).find((k) => k.publicKey === remembered)) || keys;
+    let r = await send(first);
+    if (wrong(r)) {
+      for (const k of [keys, ...(await otherKeys(keys))].filter((x) => x !== first)) {
+        const again = await send(k);
+        if (!wrong(again)) { r = again; if (r.status >= 200 && r.status < 300) { kvSet('push-key-of', JSON.stringify({ ...keyOf(), [id]: k.publicKey })); log('push', `${row.name || 'device'}: another node's key fits it, kept for next time`); } break; }
+      }
+      if (wrong(r)) { exec(`UPDATE push_subs SET last_error = ? WHERE endpoint = ?`, MADE_WITH_OTHER_KEY, row.endpoint); log('push', `${row.name || 'device'}: ${MADE_WITH_OTHER_KEY}; it registers itself again the next time Hopps is opened there`); return { ok: false, status: r.status, error: `${MADE_WITH_OTHER_KEY}: open Hopps once on that device` }; }
+    }
     log('push', `${row.name || 'device'} (${new URL(row.endpoint).hostname}) ← "${empty ? '(no payload)' : payload.title}" ${empty ? 0 : Buffer.byteLength(JSON.stringify(payload))} B: ${r.status}${r.body ? ` ${String(r.body).slice(0, 200)}` : ''}`);
     if (r.status === 404 || r.status === 410) { exec(`UPDATE push_subs SET removed = 1, last_error = ? WHERE endpoint = ?`, `expired (${r.status})`, row.endpoint); return { ok: false, gone: true, status: r.status }; }
     if (r.status >= 200 && r.status < 300) { exec(`UPDATE push_subs SET last_ok = ?, last_error = NULL WHERE endpoint = ?`, now(), row.endpoint); return { ok: true, status: r.status }; }

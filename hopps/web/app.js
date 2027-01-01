@@ -1267,24 +1267,37 @@ function sameKey(sub, key) {
 }
 const b64uToBytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
 
+// A subscription made with another key never gets an alert. Any page notices that and registers the device again, without a
+// tap: permission is already given. At most once per page load, and never twice for the same old registration.
+const keep = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } }, drop: (k) => { try { localStorage.removeItem(k); } catch { /* private window */ } } };
+let healing = null;
+const healPush = (p) => (healing ||= (async () => {
+  if (!pushSupported() || Notification.permission !== 'granted') return false;
+  const reg = await navigator.serviceWorker.getRegistration('/').catch(() => null);
+  if (!reg) return false;
+  p ||= await api('/push');
+  if (!p.publicKey) { healing = null; return false; }
+  const old = await reg.pushManager.getSubscription().catch(() => null), id = old && (await endpointId(old.endpoint));
+  // "again": the last try took the old registration away but couldn't make the new one.
+  const refused = id && p.devices.some((d) => d.id === id && /^made with an earlier key|VapidPkHashMismatch/.test(d.last_error || '')) && keep.get('push-renewed') !== id;
+  if (old ? sameKey(old, p.publicKey) && !refused : !keep.get('push-again')) return false;
+  keep.set('push-again', '1'); if (id) keep.set('push-renewed', id);
+  if (old) await old.unsubscribe();
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(p.publicKey) });
+  await api('/push/subscribe', { subscription: sub.toJSON(), name: deviceName() });
+  keep.drop('push-again');
+  if (id && id !== (await endpointId(sub.endpoint))) await api('/push/remove', { id }).catch(() => {});
+  return true;
+})().catch(() => false));
+
 async function settingsView() {
-  const p = await api('/push');
+  let p = await api('/push');
+  if (await healPush(p)) p = await api('/push');
   settingsView.key = p.publicKey;
   let mine = null;
   if (pushSupported()) {
     const reg = await navigator.serviceWorker.getRegistration('/').catch(() => null);
-    let sub = await reg?.pushManager.getSubscription().catch(() => null);
-    // Made with an older server key: re-subscribe with the current one (once per page load, so a
-    // browser that reports the key differently can never loop and mint endpoints).
-    if (sub && p.publicKey && !sameKey(sub, p.publicKey) && Notification.permission === 'granted' && !settingsView.rekeyed) {
-      settingsView.rekeyed = true;
-      try {
-        await sub.unsubscribe();
-        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(p.publicKey) });
-        await api('/push/subscribe', { subscription: sub.toJSON(), name: deviceName() });
-        return settingsView();
-      } catch { sub = await reg.pushManager.getSubscription().catch(() => null); }
-    }
+    const sub = await reg?.pushManager.getSubscription().catch(() => null);
     if (sub) {
       mine = await endpointId(sub.endpoint);
       // This device IS subscribed: if the server lost (or was told to drop) its row, re-sync it
@@ -1380,7 +1393,7 @@ document.addEventListener('click', (ev) => {
       // Removing THIS device also drops the browser's subscription (otherwise the page would re-sync it).
       const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/').catch(() => null) : null;
       const sub = await reg?.pushManager.getSubscription().catch(() => null);
-      if (sub && (await endpointId(sub.endpoint)) === id) await sub.unsubscribe().catch(() => {});
+      if (sub && (await endpointId(sub.endpoint)) === id) { await sub.unsubscribe().catch(() => {}); keep.drop('push-again'); }
       return api('/push/remove', { id });
     }, 'Removed');
   }
@@ -1391,7 +1404,7 @@ document.addEventListener('change', (ev) => {
 });
 // The service worker (notifications only). A tap on an alert while Hopps is open lands here.
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(() => healPush()).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => { if (ev.data?.type === 'open' && typeof ev.data.url === 'string' && ev.data.url.startsWith('/#')) location.hash = ev.data.url.slice(1); });
 }
 
@@ -1663,7 +1676,9 @@ function qaState(p) {
   // A green from weeks ago says nothing about today's code: show how old it is instead of a plain "Passing".
   const days = Math.floor((Date.now() - Date.parse(p.latest.endedAt)) / 864e5);
   // Green means the version tested last passed everything, wherever each part ran.
-  if (st === 'pass' && p.older) return { k: 'old', label: 'Passed on older code', icon: '◷' };
+  // The code has changed since: an older result, red or green, isn't today's. It waits for its next run and raises no alarm.
+  if (st === 'old') return { k: 'older', label: p.retest ? 'Older result, new run waiting' : 'Older result, to be run again', icon: '◷' };
+  if (st === 'pass' && p.older) return { k: 'older', label: p.retest ? 'Passed on older code, new run waiting' : 'Passed on older code', icon: '◷' };
   if (st === 'pass' && days >= 14) return { k: 'old', label: `Passed ${days}d ago`, icon: '◷' };
   return st === 'pass' ? { k: 'pass', label: p.notRun?.length ? `Passing · ${p.notRun.length} not run` : 'Passing', icon: '✓' } : st === 'error' ? { k: 'error', label: "Couldn't verify", icon: '!' } : { k: 'fail', label: 'Failing', icon: '✕' };
 }
@@ -1754,15 +1769,16 @@ async function qaView() {
   const ps = d.projects.filter((p) => !p.archived);
   const count = (k) => ps.filter((p) => qaState(p).k === k).length;
   const lastRun = ps.map((p) => p.latest?.endedAt).filter(Boolean).sort().pop();
-  const order = { running: 0, fail: 1, error: 2, pass: 3, old: 4, none: 5 };
+  const order = { fail: 0, running: 1, error: 2, older: 3, pass: 4, old: 5, none: 6 };
   const sorted = [...ps].sort((a, b) => order[qaState(a).k] - order[qaState(b).k] || (b.latest?.endedAt || '').localeCompare(a.latest?.endedAt || '') || a.app.localeCompare(b.app));
   view.innerHTML = `<h1>QA</h1><p class="sub">What Soren 🦉 last saw for every app. QA isn't on a clock: Hopps runs it when a release is getting ready (main has untested commits) or a new macOS, Xcode or simulator runtime lands — or when you press Run QA.${d.toolchain ? ` This Mac: macOS ${esc(d.toolchain.os || '?')} · Xcode ${esc(d.toolchain.xcode || '?')}.` : ''}</p>
   <div class="stat-strip">
     <div class="qa-stat fail"><b>${count('fail')}</b><span>failing</span></div>
     <div class="qa-stat running"><b>${count('running')}</b><span>running now</span></div>
     <div class="qa-stat warn"><b>${count('error')}</b><span>couldn't verify</span></div>
+    <div class="qa-stat"><b>${count('older')}</b><span>older result, next run to come</span></div>
     <div class="qa-stat pass"><b>${count('pass')}</b><span>passing</span></div>
-    <div class="qa-stat warn"><b>${count('old')}</b><span>passed on older code or 2+ weeks ago</span></div>
+    <div class="qa-stat warn"><b>${count('old')}</b><span>passed 2+ weeks ago</span></div>
     <div class="qa-stat none"><b>${count('none')}</b><span>not run since history began</span></div>
     <div class="qa-stat running"><b>${ps.reduce((n, p) => n + (p.github?.runs || []).filter((r) => !r.endedAt).length, 0)}</b><span>runs going on GitHub</span></div>
     <div class="qa-stat"><b>${lastRun ? ago(lastRun) : '—'}</b><span>last run finished</span></div>
@@ -1782,9 +1798,9 @@ function qaCard(p) {
       const say = [on('running').length && `${on('running').length} running`, on('waiting').length && `${on('waiting').length} waiting${mac ? ' for a Mac' : ''}`, on('passed').length && `${on('passed').length} passed`, on('failed').length && `${on('failed').length} failed`, on('stopped').length && `${on('stopped').length} stopped`].filter(Boolean).join(', ') || GH[r.state]?.[1] || r.state;
       const cls = { passed: 'pass', failed: 'fail', stopped: 'skip' };
       return `<details class="qa-gh"><summary><span class="gh ${esc(r.state)}">${GH[r.state]?.[0] || ''} ${esc(r.state === 'waiting' && mac ? 'waiting for a Mac' : GH[r.state]?.[1] || r.state)}</span> ${esc(r.name || 'tests')} <span class="muted small">${esc(say)} · ${esc(r.branch || '')} ${esc((r.commit || '').slice(0, 7))} · ${ago(r.endedAt || r.startedAt)}</span></summary>${r.groups.length ? `<ul class="qa-suites">${r.groups.map((g) => `<li class="${cls[g.state] || 'running'}" title="${esc(g.state)}"><i aria-hidden="true">${GH[g.state]?.[0] || ''}</i>${g.id ? `<a href="${esc(r.url)}/job/${g.id}" target="_blank" rel="noopener">${esc(g.name)}</a>` : esc(g.name)}<em>${esc(g.state === 'waiting' && g.mac ? 'waiting for a Mac' : g.state)}</em></li>`).join('')}</ul>` : ''}<a class="small" href="${esc(r.url)}" target="_blank" rel="noopener">Open this run on GitHub</a></details>`; };
-    const suites = p.running ? known.map((x) => ({ ...x, state: p.running.suites.includes(x.name) ? 'running' : x.skipped ? 'skip' : x.ok ? 'pass' : 'fail' })).concat(p.running.suites.filter((n) => !known.some((x) => x.name === n)).map((n) => ({ name: n, state: 'running' })))
+    const suites = p.running ? known.map((x) => ({ ...x, state: p.running.suites.includes(x.name) ? 'running' : x.state === 'old' ? 'old' : x.skipped ? 'skip' : x.ok ? 'pass' : 'fail' })).concat(p.running.suites.filter((n) => !known.some((x) => x.name === n)).map((n) => ({ name: n, state: 'running' })))
       : all.map((x) => ({ ...x, state: x.state || (x.skipped ? 'skip' : x.ok ? 'pass' : 'fail') }));
-    const fails = known.filter((x) => !x.ok && !x.skipped && x.state !== 'stale');
+    const fails = known.filter((x) => !x.ok && !x.skipped && x.state !== 'stale' && x.state !== 'old'), past = known.filter((x) => x.state === 'old');
     const tested = L && (L.commit || L.xcode) ? `tested ${L.commit ? `<code>${esc(L.commit.slice(0, 7))}</code>` : ''}${L.xcode ? ` · Xcode ${esc(L.xcode.split(' ')[0])}` : ''}${L.os ? ` · macOS ${esc(L.os)}` : ''}` : '';
     // One suite, or a handful of tests, is too little to trust a green badge.
     const thin = p.cov ? ['thin', 'none'].includes(p.cov.grade) : known.length === 0;
@@ -1792,12 +1808,13 @@ function qaCard(p) {
     return `<article class="qa-card ${st.k}">
       <header><span class="appicon-wrap">${icon(p.icon)}</span><div><h3>${esc(p.app)}</h3><div class="muted small">${p.running ? `started ${ago(p.running.startedAt)} · ${esc(p.running.kind)}` : L ? `${esc(L.kind)} · ${ago(L.endedAt)} · ${durMs(Date.parse(L.endedAt) - Date.parse(L.startedAt))}` : 'Run <span class="mono">soren run ' + esc(p.project) + '</span>'}</div></div>
         <span class="qa-badge ${st.k}"><i aria-hidden="true">${st.icon}</i>${st.label}</span></header>
-      ${suites.length ? `<ul class="qa-suites">${suites.map((x) => `<li class="${x.state}${x.older ? ' older' : ''}" title="${esc(x.summary || '')}${x.older ? ' · on an older version of the code' : ''}"><i aria-hidden="true">${x.state === 'pass' ? '✓' : x.state === 'fail' ? '✕' : x.state === 'error' ? '!' : x.state === 'skip' || x.state === 'stale' ? '–' : x.state === 'notrun' ? '○' : '⏳'}</i>${esc(x.name)}${x.ms ? `<em>${durMs(x.ms)}</em>` : ''}${x.endedAt && p.suites ? `<em>${ago(x.endedAt)}</em>` : ''}</li>`).join('')}</ul>` : ''}
+      ${suites.length ? `<ul class="qa-suites">${suites.map((x) => `<li class="${x.state}${x.older ? ' older' : ''}" title="${esc(x.summary || '')}${x.older ? ' · on an older version of the code' : ''}"><i aria-hidden="true">${x.state === 'pass' ? '✓' : x.state === 'fail' ? '✕' : x.state === 'error' ? '!' : x.state === 'old' ? '◷' : x.state === 'skip' || x.state === 'stale' ? '–' : x.state === 'notrun' ? '○' : '⏳'}</i>${esc(x.name)}${x.ms ? `<em>${durMs(x.ms)}</em>` : ''}${x.endedAt && p.suites ? `<em>${ago(x.endedAt)}</em>` : ''}</li>`).join('')}</ul>` : ''}
       ${known.length ? `<div class="qa-cover${thin ? ' thin' : ''}">${esc(cover)}${thin ? ' · <b>thin coverage</b>' : ''}</div>` : ''}
       ${p.needs?.length || tested || !p.archived ? `<div class="qa-needs">${p.needs?.length ? p.needs.map((r) => `<span class="pill warn" title="${r.kind === 'release' ? 'A release is getting ready' : 'The toolchain changed'}">Needs QA · ${esc(r.text)}</span>`).join(' ') : ''}${tested ? `<span class="muted small">${tested}</span>` : ''}${p.archived || p.running ? '' : p.qaJob ? `<span class="pill">QA ${p.qaJob.status === 'running' ? 'running' : 'queued'} · job #${p.qaJob.id}</span>` : `<button class="btn sm" data-run-qa="${esc(p.app)}">▶ Run QA</button>`}</div>` : ''}
       ${p.older ? `<div class="small muted">${p.older} ${p.older === 1 ? 'suite' : 'suites'} passed on older code than ${esc((p.testedCommit || '').slice(0, 7))}, the version tested last.</div>` : ''}
       ${gh.length ? `<div class="qa-ghs"><h4>On GitHub</h4>${gh.map(ghRun).join('')}</div>` : ''}
       ${p.days?.length > 1 ? `<div class="qa-history" aria-label="How each of the last ${p.days.length} days that had runs ended, oldest first">${p.days.map((h) => `<span class="${h.state}" title="${esc(h.date)}: ${h.state === 'pass' ? 'ended green' : h.state === 'error' ? 'a suite ended without a test report' : 'ended with failing tests'} — ${esc(h.suites)}"></span>`).join('')}<em class="muted small">recent runs</em></div>` : ''}
+      ${past.length ? `<details class="qa-past"><summary>${past.length} ${past.length === 1 ? 'suite has' : 'suites have'} no pass yet on the code since then</summary><ul class="sec-l">${past.map((x) => `<li><b>${esc(x.name)}</b> ${x.was === 'error' ? 'gave no test report' : 'failed'} ${ago(x.endedAt)}${x.commit ? ` on <code>${esc(x.commit.slice(0, 7))}</code>` : ''}. <span class="muted">${esc(x.summary || '')}</span></li>`).join('')}</ul></details>` : ''}
       ${fails.length ? `<details class="qa-fail"><summary>${fails.map((x) => `<b>${esc(x.name)}</b> ${x.state === 'error' ? 'no test report' : 'failing'}${x.since ? ` since ${ago(x.since)}` : ''} (${esc(x.summary)})`).join(' · ')}</summary>${fails.map((x) => x.tail ? `<pre class="wrap">${esc(x.tail)}</pre>` : '').join('') || '<div class="muted small" style="margin-top:6px">Imported from an earlier run: no output was kept. The next <span class="mono">soren run</span> records it.</div>'}</details>` : ''}
     </article>`;
 }

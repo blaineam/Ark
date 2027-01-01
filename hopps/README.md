@@ -173,8 +173,8 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
   toolchain changes. That loads the config and runs your repo's local test suites. `qa.paused: true` stops it.
   Test runs that GitHub did for an app's own repository are read through `gh`: each card shows them as they go (waiting for
   a Mac, running, passed, failed), and a finished run counts like one done here, suite by suite when it uploads Soren's
-  results, job by job when it doesn't. A card is green only when everything passed on the version tested last; a pass on
-  older code says so. `qa.github: false` turns this off.
+  results, job by job when it doesn't. A card is green only when everything passed on the version tested last. A result
+  from before the code changed, red or green, is shown as an older one that waits for its next run, and raises no alarm. `qa.github: false` turns this off.
 - **Globe**: where installs, site visits and traffic, proceeds, updates and ratings come from, per country, on a
   spinnable world (no libraries; Natural Earth outlines). Social has no geography, so it isn't on it.
 - **PDF reports**: 📄 on any view (or `hopps report lm`) prints a multi-page report. It covers headlines with

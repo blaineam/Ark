@@ -8,8 +8,8 @@ import { existsSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { putSnapshot, get } from '../db.mjs';
-import { olderPasses } from '../same-code.mjs';
+import { putSnapshot, get, kvGet } from '../db.mjs';
+import { movedOn, olderPasses } from '../same-code.mjs';
 import { sorenConfigDir, isGuestSuite } from '../qa.mjs';
 
 
@@ -113,6 +113,7 @@ export async function configuredSuites(a) {
 export async function collect({ cfg, apps }) {
   const appOf = (project) => apps.find((a) => a.name.toLowerCase() === String(project).toLowerCase())?.name || project;
   const projects = {};
+  let goingOn = {}; try { goingOn = JSON.parse(kvGet('github-runs') || '{}').apps || {}; } catch { /* nothing read yet */ }
   const entry = (name) => (projects[appOf(name)] ||= { app: appOf(name), project: name, running: null, latest: null, history: [] });
 
   for (const f of await readdir(join(DIR, 'running')).catch(() => [])) {
@@ -157,6 +158,13 @@ export async function collect({ cfg, apps }) {
     e.testedCommit = code.commit;
     for (const x of e.suites) if (code.older.includes(x.name)) x.older = true;
     e.older = code.older.length;
+    // A failure on code that has changed since is an older result, not today's: it doesn't alarm, and it isn't a pass.
+    const live = (goingOn[e.app]?.runs || []).filter((r) => !r.endedAt);
+    for (const x of e.suites.filter((y) => y.state === 'fail' || y.state === 'error')) {
+      const m = await movedOn(own?.repoDir || own?.dir, x, live, code.commit);
+      if (m.older) { x.was = x.state; x.state = 'old'; x.older = true; }
+    }
+    e.retest = live.length > 0;
     // Measured line coverage: the best figure each app target got from any suite's latest run.
     const tgt = {};
     // Packages the apps depend on (qa.foreignTargets) are not the app's own code: a suite that links one
@@ -169,7 +177,7 @@ export async function collect({ cfg, apps }) {
     // How long has each failing suite been failing? (the first failure in its current streak)
     for (const x of e.suites.filter((x) => !['pass', 'skip', 'stale'].includes(x.state))) x.since = streaks[x.name] || x.endedAt;
     e.ok = e.suites.every((x) => ['pass', 'skip', 'stale'].includes(x.state));
-    e.state = e.suites.some((x) => x.state === 'fail') ? 'fail' : e.suites.some((x) => x.state === 'error') ? 'error' : 'pass';
+    e.state = e.suites.some((x) => x.state === 'fail') ? 'fail' : e.suites.some((x) => x.state === 'error') ? 'error' : e.suites.some((x) => x.state === 'old') ? 'old' : 'pass';
     e.runs = files.length;
     e.tests = e.suites.reduce((t, x) => t + testCount(x.summary), 0);
     e.platforms = [...new Set(e.suites.flatMap((x) => platformsOf(x.name)))];

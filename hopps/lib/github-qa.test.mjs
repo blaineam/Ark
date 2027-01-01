@@ -10,7 +10,7 @@ const HOME = process.env.HOPPS_HOME = mkdtempSync(join(tmpdir(), 'hopps-gq-'));
 process.env.SOREN_CONFIG_DIR = join(HOME, 'soren'); mkdirSync(process.env.SOREN_CONFIG_DIR);
 const { open, get } = await import('./db.mjs'); open(':memory:');
 const Q = await import('./collectors/github-qa.mjs'), R = await import('./collectors/github-runs.mjs'), S = await import('./collectors/soren.mjs');
-const { olderPasses } = await import('./same-code.mjs');
+const { movedOn, olderPasses } = await import('./same-code.mjs');
 
 const NOW = Date.parse('2031-05-10T12:00:00Z'), ago = (h) => new Date(NOW - h * 3600_000).toISOString(), REPO = 'example/kite';
 const run = (o = {}) => ({ id: 1, name: 'Tests', path: '.github/workflows/tests.yml', event: 'push', status: 'completed', conclusion: 'success', head_branch: 'main', head_sha: 'a'.repeat(40), run_attempt: 1, created_at: ago(2), run_started_at: ago(2), updated_at: ago(1), head_repository: { full_name: REPO }, ...o });
@@ -86,6 +86,16 @@ test('a pass on older code is told apart; notes and tests do not make code older
   execFileSync('git', ['init', '-q', repo]);
   const a = commit('App/main.swift'); when = '2031-01-02T00:00:00Z'; const b = commit('App/other.swift'); when = '2031-01-03T00:00:00Z'; const c = commit('KiteTests/one.swift');
   const s = (name, commit, state = 'pass') => ({ name, commit, state, endedAt: ago(1) });
+  // Failures: an older result once the code went on, or while other code waits for its run.
+  const fail = (commit) => ({ name: 'ui', commit, state: 'fail', endedAt: ago(5) }), live = (commit, o = {}) => [{ commit, branch: 'final', startedAt: ago(1), ...o }];
+  assert.deepEqual(await movedOn(repo, fail(c)), { older: false, waiting: false }, 'the newest code failed');
+  assert.deepEqual(await movedOn(repo, fail(b)), { older: false, waiting: false }, 'only tests changed since');
+  assert.deepEqual(await movedOn(repo, fail(a)), { older: true, waiting: false });
+  assert.equal((await movedOn(repo, fail(c), live(c))).older, false, 'the same code run again');
+  assert.deepEqual(await movedOn(repo, fail(c), live('f'.repeat(40))), { older: true, waiting: true });
+  assert.equal((await movedOn(repo, fail(c), live('f'.repeat(40), { startedAt: ago(9) }))).older, false, 'a run from before the failure');
+  assert.equal((await movedOn(repo, fail(c), live(c, { branch: 'qa-parallel' }))).older, true, 'a run that names no commit');
+  git('checkout', '-q', '-b', 'dependabot/x'); commit('App/lib.swift'); git('checkout', '-q', '-'); assert.equal((await movedOn(repo, fail(c))).older, false, 'a tool\'s branch is not the app going on');
   assert.deepEqual(await olderPasses(repo, [s('unit', b), s('ui', c)]), { commit: c, older: [] }, 'only tests changed');
   assert.deepEqual(await olderPasses(repo, [s('unit', a), s('ui', c), s('mac', a, 'fail')]), { commit: c, older: ['unit'] });
   assert.deepEqual((await olderPasses(repo, [s('unit', 'f'.repeat(40)), s('ui', c)])).older, ['unit'], 'a commit nobody knows');

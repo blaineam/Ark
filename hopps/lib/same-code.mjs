@@ -10,6 +10,26 @@ const git = (dir) => async (...args) => (await exec('git', args, { cwd: dir, tim
 const cache = new Map();
 const once = async (key, make) => { if (!cache.has(key)) { if (cache.size > 5000) cache.clear(); const v = await make().catch(() => undefined); if (v === undefined) return undefined; cache.set(key, v); } return cache.get(key); };
 
+/** Has the app's code moved on since `suite` failed (or gave no result)? Then the result is an older one, and says nothing
+ *  about the code of today. True when a test run is waiting or running on other code, or a branch went on from that commit
+ *  with changes to the app itself. A run that repeats the same code changes nothing: that failure stands.
+ *  live: [{ commit, branch, startedAt }], newest: the newest commit anything was tested on → { older, waiting } */
+export async function movedOn(dir, suite, live = [], newest = null, run = dir && git(dir)) {
+  const c = SHA.test(suite.commit || '') ? suite.commit : null, differs = async (a, b) => once(`${dir} d ${a} ${b}`, async () => (await run('diff', '--name-only', a, b, '--')).split('\n').filter(Boolean).every((f) => ASIDE.test(f))).then((same) => same !== true);
+  for (const r of live) {
+    if (!(Date.parse(r.startedAt) > Date.parse(suite.endedAt))) continue;
+    // A workflow on a branch of its own (…-parallel) tests another branch than it names.
+    const rc = SHA.test(r.commit || '') && !/(^|[-/])parallel$/.test(r.branch || '') ? r.commit : null;
+    if (!c || !rc || (c !== rc && (!run || (await differs(c, rc))))) return { older: true, waiting: true };
+  }
+  if (!c || !run) return { older: false, waiting: false };
+  // Branches of tools and try-outs go on from every commit; only real work counts.
+  const tips = (await run('for-each-ref', `--contains=${c}`, '--sort=-committerdate', '--count=40', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/remotes').catch(() => '')).split('\n')
+    .map((l) => l.split(' ')).filter(([x, ref]) => SHA.test(x) && !/(^|\/)(dependabot|claude|tmp|probe|try)[-/]|\/HEAD$/.test(ref || '')).map(([x]) => x);
+  for (const t of new Set([newest, ...tips].filter((x) => x && x !== c))) if (await differs(c, t)) return { older: true, waiting: false };
+  return { older: false, waiting: false };
+}
+
 /** suites: [{ name, state, commit, endedAt }] → { commit, older: [names of passing suites that tested other code] } */
 export async function olderPasses(dir, suites, run = dir && git(dir)) {
   const known = suites.filter((s) => SHA.test(s.commit || ''));

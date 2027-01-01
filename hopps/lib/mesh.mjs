@@ -138,6 +138,11 @@ export async function askPeers(cfg, path) {
   return null;
 }
 
+/** What every peer that can be reached answers. */
+export async function askAllPeers(cfg, path) {
+  return (await Promise.all((cfg.mesh?.peers || []).map((p) => peerFetch({ ...p, self: selfName(cfg) }, path, { timeout: 10_000 }).catch(() => null)))).filter(Boolean);
+}
+
 // ---- heartbeats + leader ---------------------------------------------------------------------
 export async function heartbeat(cfg) {
   for (const p of cfg.mesh?.peers || []) {

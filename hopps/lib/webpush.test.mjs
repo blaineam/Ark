@@ -139,6 +139,26 @@ test('flush sends each pending alert once to every device, retires 404/410 subsc
   assert.match(db.get(`SELECT pushed_at FROM notifications WHERE key = 'approved:x'`).pushed_at, /\(1\/2\)$/);
 });
 
+test('a device that was registered with another node\'s key gets its alerts with that key, or is told to renew', async () => {
+  const mine = wp.generateVapidKeys(), theirs = wp.generateVapidKeys(), lost = wp.generateVapidKeys();
+  for (const r of db.all('SELECT endpoint FROM push_subs')) db.exec('UPDATE push_subs SET removed = 1 WHERE endpoint = ?', r.endpoint);
+  await N.subscribe({ subscription: sub(1), name: 'iPhone' }); await N.subscribe({ subscription: sub(2), name: 'Mac' });
+  let asked = 0, used = []; N._setPeerKeys(async () => { asked++; return [theirs, {}]; });
+  const made = { 'device-1': theirs, 'device-2': lost };
+  const transport = async (endpoint, headers) => {
+    const k = headers.authorization.split('k=')[1]; used.push(k);
+    return k === made[endpoint.split('/').pop()]?.publicKey ? { status: 201, body: '' } : { status: 400, body: '{"reason":"VapidPkHashMismatch"}' };
+  };
+  const rows = () => db.all('SELECT * FROM push_subs WHERE removed = 0 ORDER BY endpoint'), note = { title: 'x', type: 'qa' };
+  assert.equal((await N.pushTo(rows()[0], note, { keys: mine, transport })).ok, true); assert.deepEqual(used, [mine.publicKey, theirs.publicKey]);
+  used = []; await N.pushTo(rows()[0], note, { keys: mine, transport }); assert.deepEqual(used, [theirs.publicKey], 'remembered');
+  assert.equal(asked, 1);
+  const r = await N.pushTo(rows()[1], note, { keys: mine, transport });
+  assert.equal(r.ok, false); assert.match(r.error, /open Hopps once/);
+  assert.equal(rows()[1].last_error, 'made with an earlier key'); assert.equal(rows().length, 2, 'it stays listed until the device renews it');
+  N._setPeerKeys(null);
+});
+
 test('a slow or failing keychain read never blocks: the key loads in the background, push waits for it', async () => {
   const keys = wp.generateVapidKeys();
   let release;

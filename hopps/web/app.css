@@ -456,7 +456,9 @@ pre.stack .app.top { box-shadow: inset 3px 0 0 var(--s1); }
 .sec-leftcard h2 { margin-top: 0; } .sec-n { display: inline-block; min-width: 28px; text-align: center; padding: 1px 9px; border-radius: 99px; background: var(--surface-2); color: var(--ink); }
 .sec-d > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
 .sec-left td { vertical-align: top; white-space: normal; } .sec-left td:nth-child(1) { font-weight: 600; } .sec-left td:nth-child(2) { min-width: 220px; }
-.qa-suites li.pass.older i { color: var(--serious); } .qa-suites li.older::after { content: 'older code'; font-size: 10px; color: var(--serious); margin-left: 4px; }
+.qa-suites li.older i { color: var(--muted); } .qa-suites li.older::after { content: 'older code'; font-size: 10px; color: var(--muted); margin-left: 4px; }
 .qa-ghs { display: grid; gap: 6px; } .qa-ghs h4 { margin: 4px 0 0; }
 .qa-gh summary { cursor: pointer; font-size: 13px; } .qa-gh .qa-suites { margin: 8px 0; }
 .gh { font-weight: 650; } .gh.passed { color: var(--good-ink); } .gh.failed { color: var(--crit); } .gh.running, .gh.waiting { color: var(--s1); } .gh.stopped { color: var(--muted); }
+.qa-card.older { border-top-color: var(--s1); } .qa-badge.older { background: var(--s1-wash); color: var(--ink-2); white-space: normal; }
+.qa-suites li.old { background: var(--surface-2); } .qa-suites li.old i { color: var(--muted); } .qa-past summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
