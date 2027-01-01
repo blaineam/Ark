@@ -33,6 +33,12 @@ test('a suite split over several machines passes only when every part is there a
   assert.deepEqual(Q.fromFiles([{ suites: [suite({ name: '../x' }), null] }, null]), [], 'odd names are dropped');
 });
 
+test('a run started for another branch counts for the commit it tested', () => {
+  const c = (o, f) => Q.toRecord('Kite', run(o), [suite()], f).commit;
+  assert.equal(c({}), 'a'.repeat(40)); assert.equal(c({ head_branch: 'qa-parallel' }, { commit: 'b'.repeat(40) }), 'b'.repeat(40));
+  assert.equal(c({ head_branch: 'qa-parallel' }), null);
+});
+
 test('a run is taken once; without result files it counts by job, and only the newest run of a workflow speaks', async () => {
   const runs = [run({ id: 3, updated_at: ago(1) }), run({ id: 2, conclusion: 'failure', updated_at: ago(5) })];
   const api = async (p) => ({ status: 200, body: /\/artifacts/.test(p) ? { artifacts: [] } : /\/jobs/.test(p) ? { jobs: [job(), job({ name: 'Lint', conclusion: 'failure', steps: [{ name: 'run', conclusion: 'failure' }] })] } : { workflow_runs: runs } });

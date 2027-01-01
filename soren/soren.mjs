@@ -27,7 +27,7 @@ import {
 } from './lib/runners.mjs';
 import { printTable, writeJUnit, toJson } from './lib/report.mjs';
 import { withHankLease } from './lib/hanklease.mjs';
-import { startRun, finishRun, waitTurn } from './lib/history.mjs';
+import { startRun, finishRun, waitTurn, testedOn } from './lib/history.mjs';
 import { importHistory } from './lib/import-history.mjs';
 import { askSecret } from './lib/prompt.mjs';
 
@@ -324,7 +324,7 @@ async function cmdCi(name, suiteNames, { junit, json = true } = {}) {
   info(`JUnit → ${junitPath}`);
   if (json) {
     const jsonPath = process.env.SOREN_JSON || join(process.cwd(), 'soren-results.json');
-    await writeFile(jsonPath, JSON.stringify(toJson(project, results), null, 2));
+    await writeFile(jsonPath, JSON.stringify({ ...testedOn(project.root), ...toJson(project, results) }, null, 2));
     info(`JSON  → ${jsonPath}`);
   }
   // GitHub Actions step summary, when available.

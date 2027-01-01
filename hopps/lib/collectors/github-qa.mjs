@@ -69,8 +69,11 @@ export function fromJobs(jobs, map = {}) {
   });
 }
 
+// A run started by hand can test another branch than the one it was started on: Soren's file says which commit it was. A
+// workflow kept on a branch of its own (…-parallel) never tests that branch, so its commit says nothing.
+const commitOf = (run, first) => (/^[0-9a-f]{40}$/.test(first.commit || '') ? first.commit : /(^|[-/])parallel$/.test(run.head_branch || '') ? null : str(run.head_sha, 40));
 export const toRecord = (project, run, suites, first = {}) => ({ project, kind: 'github', ok: suites.every((s) => s.ok || s.skipped), startedAt: new Date(run.run_started_at || run.created_at).toISOString(), endedAt: new Date(run.updated_at).toISOString(),
-  host: 'github', githubRun: run.id, branch: str(run.head_branch, 100), commit: str(run.head_sha, 40), os: str(first.os, 20), osBuild: str(first.osBuild, 20), xcode: str(first.xcode, 40), suites });
+  host: 'github', githubRun: run.id, branch: str(run.head_branch, 100), commit: commitOf(run, first), os: str(first.os, 20), osBuild: str(first.osBuild, 20), xcode: str(first.xcode, 40), suites });
 
 export async function save(record, dir = DIR) {
   const s = slug(record.project), put = async (p, o) => { await mkdir(join(p, '..'), { recursive: true }); const t = `${p}.${process.pid}.tmp`; await writeFile(t, JSON.stringify(o, null, 2)); await rename(t, p); };
@@ -114,7 +117,7 @@ export async function collect({ cfg, apps, api = ghApi, fetchFiles = download, d
         // Counted by job, only the newest run of each workflow speaks: a job that was renamed since would stay red for good.
         if (!suites.length && newest.get(fileOf(run)) !== run.id) { seen.add(key); done.push(key); continue; }
         if (!suites.length) { const j = await api(`repos/${repo}/actions/runs/${Number(run.id)}/jobs?per_page=100`); if (j.status !== 200) throw new Error('its jobs could not be read'); suites = fromJobs(j.body.jobs || [], cfg.qa?.githubJobs?.[a.name]); }
-        if (suites.length) { await save(toRecord(project, run, suites, files.find((f) => f.xcode)), dir); taken++; log(`${a.name}: GitHub run ${run.id}, ${suites.filter((s) => s.ok).length} of ${suites.length} passed`); }
+        if (suites.length) { await save(toRecord(project, run, suites, files.find((f) => f.xcode) || files.find((f) => f.commit)), dir); taken++; log(`${a.name}: GitHub run ${run.id}, ${suites.filter((s) => s.ok).length} of ${suites.length} passed`); }
         seen.add(key); done.push(key);
       } catch (e) { failed++; log(`${a.name}: GitHub run ${run.id}: ${e.message}, tried again next time`); }
     }

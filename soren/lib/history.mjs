@@ -17,7 +17,7 @@ const sh = (cmd, args, cwd) => { try { return execFileSync(cmd, args, { cwd, enc
 
 // What was tested: the commit (the project root's repo, or the one repo directly inside it) and the
 // toolchain, so a reader can tell whether the current code / a new OS or Xcode has been QA'd yet.
-function testedOn(root) {
+export function testedOn(root) {
   let commit = null;
   if (root) {
     const repos = [root, ...(() => { try { return readdirSync(root).map((d) => join(root, d)); } catch { return []; } })()].filter((d) => existsSync(join(d, '.git')));
