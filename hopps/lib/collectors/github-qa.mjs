@@ -23,7 +23,7 @@ export const meta = { name: 'github-qa', label: 'QA runs on GitHub', everyMinute
 const DIR = process.env.SOREN_CONFIG_DIR || join(homedir(), '.soren');
 export const needs = async () => (existsSync(DIR) ? ghNeeds() : 'Soren is not on this node (it runs on the Mac)');
 
-const DAYS = 14, KEEP = 200, AT_ONCE = 150, SEEN = 'github-qa-seen-2';
+const DAYS = 14, KEEP = 200, AT_ONCE = 60, SEEN = 'github-qa-seen-2';
 const OWN = new Set(['push', 'schedule', 'workflow_dispatch']);
 const TESTS = /(^|[/-])(tests?|qa|pipeline|unit|ui-tests?|full(-run)?|checks)([-.]|$)/i;
 const TRYOUT = /^(claude|tmp|dependabot|probe)[/-]|(^|[/-])(probe|try|tmp)([/-]|$)/i;

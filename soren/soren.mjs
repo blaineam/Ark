@@ -386,8 +386,10 @@ try {
     }
     case 'add': case 'build': {
       const { addAll, addBuild, addResult } = await import('./lib/record.mjs'), dry = flags.has('--dry-run'), commit = valOf('--commit');
-      if (cmd === 'add' && valOf('--from')) { const r = await addAll(valOf('--from'), { find: loadProject, dry, say: (m) => console.log(m) }); info(`${r.added} ${dry ? 'would be added' : 'added'}, ${r.left} not`); break; }
-      const project = await loadProject(pos[0]);
+      // A list names apps the way their dashboard does, which can differ from the folder they live in.
+      const byName = (n) => loadProject(n).catch(async (e) => { for (const p of await discoverProjects()) { const x = await loadProject(p.name).catch(() => null); if (x?.name.toLowerCase() === String(n).toLowerCase()) return x; } throw new Error(e.message.split('\n')[0]); });
+      if (cmd === 'add' && valOf('--from')) { const r = await addAll(valOf('--from'), { find: byName, dry, say: (m) => console.log(m) }); info(`${r.added} ${dry ? 'would be added' : 'added'}, ${r.left} not`); break; }
+      const project = await byName(pos[0]);
       if (cmd === 'build') { const b = addBuild(project, { version: pos[1], build: pos[2], commit }, { dry }); info(`${project.name} ${b.version} (${b.build}) was made from ${b.commit.slice(0, 9)}`); break; }
       const r = addResult(project, { suite: pos[1], commit, log: valOf('--log'), line: valOf('--line'), host: valOf('--host'), at: valOf('--at') }, { dry });
       info(`${project.name} ${pos[1]}: ${r.ok ? 'passed' : 'FAILED'}, ${r.summary}, on ${r.commit.slice(0, 9)}${r.seen ? ' (already there)' : ''}`);
