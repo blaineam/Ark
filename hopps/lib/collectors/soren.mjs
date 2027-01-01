@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { putSnapshot, get, kvGet } from '../db.mjs';
 import { movedOn, olderPasses } from '../same-code.mjs';
+import { check, pick } from '../build-check.mjs';
+import { storesNow } from '../posture.mjs';
 import { sorenConfigDir, isGuestSuite } from '../qa.mjs';
 
 
@@ -106,14 +108,18 @@ export async function configuredSuites(a) {
   if (hit?.m === m) return hit.suites;
   const conf = (await import(`${file}?m=${m}`).catch(() => null))?.default;
   const suites = conf?.suites ? Object.entries(conf.suites).map(([name, s]) => ({ name, type: s?.type || null, description: s?.description || null, guest: isGuestSuite(name, s) })) : null;
-  confCache.set(file, { m, suites, name: conf?.name || null });
+  confCache.set(file, { m, suites, name: conf?.name || null, required: (Array.isArray(conf?.release?.requireGreen) ? conf.release.requireGreen : []).filter((x) => typeof x === 'string') });
   return suites;
 }
 
-export async function collect({ cfg, apps }) {
+/** The suites an app needs green for a release; empty when its config doesn't say. */
+const requiredSuites = async (a) => ((await configuredSuites(a)) ? confCache.get(join(sorenConfigDir(a), 'soren.config.mjs'))?.required || [] : []);
+
+export async function collect({ cfg, apps, stores = storesNow }) {
   const appOf = (project) => apps.find((a) => a.name.toLowerCase() === String(project).toLowerCase())?.name || project;
   const projects = {};
   let goingOn = {}; try { goingOn = JSON.parse(kvGet('github-runs') || '{}').apps || {}; } catch { /* nothing read yet */ }
+  let store = {}; try { store = stores(); } catch { /* nothing read from the stores yet */ }
   const entry = (name) => (projects[appOf(name)] ||= { app: appOf(name), project: name, running: null, latest: null, history: [] });
 
   for (const f of await readdir(join(DIR, 'running')).catch(() => [])) {
@@ -133,14 +139,17 @@ export async function collect({ cfg, apps }) {
     // Runs usually cover a few suites each, so "current state" is each suite's most recent result
     // across all runs, not just whatever the last run happened to include.
     const files = (await readdir(join(DIR, 'runs', slug)).catch(() => [])).filter((x) => x.endsWith('.json')).sort();
-    const bySuite = {}, streaks = {};
-    for (const h of files) {
-      const run = await readJson(join(DIR, 'runs', slug, h)).catch(() => null);
-      if (!run) continue;
+    const bySuite = {}, streaks = {}, results = [], lastJobs = {};
+    const runs = (await Promise.all(files.map(async (h) => [h, await readJson(join(DIR, 'runs', slug, h)).catch(() => null)]))).filter(([, run]) => run);
+    // Counted by job, only the newest run of each workflow speaks for the app: a job that was renamed since would stay red for good.
+    for (const [, run] of runs) if (run.workflow && run.suites?.some((x) => x.byJob)) lastJobs[run.workflow] = run.githubRun;
+    for (const [h, run] of runs) {
       for (const s of run.suites || []) {
         const st = suiteState(s);
+        results.push({ name: s.name, state: st, endedAt: s.endedAt || run.endedAt, commit: run.commit || null, host: run.githubRun ? 'GitHub' : run.kind === 'added' ? run.host : null, summary: String(s.summary || '').slice(0, 300), ...(st === 'fail' && s.tail ? { tail: s.tail } : {}) });
+        if (s.byJob && lastJobs[run.workflow] !== run.githubRun) continue;
         if (st === 'pass' || st === 'skip') delete streaks[s.name]; else streaks[s.name] ||= run.endedAt;
-        bySuite[s.name] = { ...s, endedAt: run.endedAt, kind: run.kind, commit: run.commit || null, ...(run.githubRun ? { githubRun: run.githubRun } : {}) };
+        bySuite[s.name] = { ...s, endedAt: s.endedAt || run.endedAt, kind: run.kind, commit: run.commit || null, ...(run.githubRun ? { githubRun: run.githubRun } : {}) };
       }
       if (files.indexOf(h) >= files.length - 20) e.history.push({ ok: run.ok, endedAt: run.endedAt, startedAt: run.startedAt, kind: run.kind,
         suites: run.suites.map((s) => ({ name: s.name, ok: s.ok, skipped: s.skipped, ms: s.ms, summary: s.summary })) });
@@ -154,10 +163,12 @@ export async function collect({ cfg, apps }) {
       return { ...x, state: stale && st !== 'pass' ? 'stale' : st, stale };
     });
     // A pass on other code than the version tested last isn't a pass of that version.
-    const own = apps.find((x) => x.name === e.app), code = await olderPasses(own?.repoDir || own?.dir, e.suites);
+    const own = apps.find((x) => x.name === e.app), made = await readJson(join(DIR, 'builds', f)).catch(() => null), required = made?.required?.length ? made.required : await requiredSuites(own).catch(() => []), code = await olderPasses(own?.repoDir || own?.dir, e.suites);
     e.testedCommit = code.commit;
     for (const x of e.suites) if (code.older.includes(x.name)) x.older = true;
-    e.older = code.older.length;
+    // Suites no release waits for (store pictures, one-off checks) are shown, and an old one doesn't hold the card back.
+    const decides = (x) => !required.length || required.includes(x.name);
+    e.older = e.suites.filter((x) => x.older && decides(x)).length;
     // A failure on code that has changed since is an older result, not today's: it doesn't alarm, and it isn't a pass.
     const live = (goingOn[e.app]?.runs || []).filter((r) => !r.endedAt);
     for (const x of e.suites.filter((y) => y.state === 'fail' || y.state === 'error')) {
@@ -165,6 +176,13 @@ export async function collect({ cfg, apps }) {
       if (m.older) { x.was = x.state; x.state = 'old'; x.older = true; }
     }
     e.retest = live.length > 0;
+    // The build that is with the store (or the newest one) decides the card: did its code pass what a release needs?
+    if (made?.builds?.length && required.length) {
+      const p = pick(made.builds, store[String(e.app).toLowerCase()]?.versions), on = { dir: own?.repoDir || own?.dir, results, required, counts: made.counts, tests: made.tests };
+      const judge = async (b) => ({ version: b.version, build: b.build, commit: b.commit, ...(await check({ ...on, commit: b.commit })) });
+      e.build = { ...(await judge(p.build)), at: p.at, unknown: p.unknown };
+      if (p.next) { const n = await judge(p.next); e.build.next = { version: n.version, build: n.build, state: n.state, passed: n.checks.filter((c) => c.state === 'pass').length, of: n.checks.length, failed: n.checks.filter((c) => c.state === 'fail').map((c) => c.name) }; }
+    }
     // Measured line coverage: the best figure each app target got from any suite's latest run.
     const tgt = {};
     // Packages the apps depend on (qa.foreignTargets) are not the app's own code: a suite that links one
@@ -177,7 +195,8 @@ export async function collect({ cfg, apps }) {
     // How long has each failing suite been failing? (the first failure in its current streak)
     for (const x of e.suites.filter((x) => !['pass', 'skip', 'stale'].includes(x.state))) x.since = streaks[x.name] || x.endedAt;
     e.ok = e.suites.every((x) => ['pass', 'skip', 'stale'].includes(x.state));
-    e.state = e.suites.some((x) => x.state === 'fail') ? 'fail' : e.suites.some((x) => x.state === 'error') ? 'error' : e.suites.some((x) => x.state === 'old') ? 'old' : 'pass';
+    e.state = e.suites.some((x) => x.state === 'fail') ? 'fail' : e.suites.some((x) => x.state === 'error') ? 'error' : e.suites.some((x) => x.state === 'old' && decides(x)) ? 'old' : 'pass';
+    if (e.build) { e.state = e.build.state; e.ok = e.state === 'pass'; }
     e.runs = files.length;
     e.tests = e.suites.reduce((t, x) => t + testCount(x.summary), 0);
     e.platforms = [...new Set(e.suites.flatMap((x) => platformsOf(x.name)))];
@@ -219,10 +238,11 @@ export async function collect({ cfg, apps }) {
 function alertNewFailures(prevJson, status) {
   let before = {};
   try { before = Object.fromEntries((JSON.parse(prevJson || '{}').projects || []).map((p) => [p.app, p.state])); } catch { /* first run */ }
-  if (!prevJson) return;
+  // The first reading that judges by builds looks at the same results in another way: that isn't news.
+  if (!prevJson || !/"build":\{/.test(prevJson)) return;
   for (const p of status.projects) {
     if (p.archived || p.running || p.state !== 'fail' || before[p.app] === 'fail') continue;
-    const failing = (p.suites || []).filter((x) => x.state === 'fail').map((x) => x.name);
+    const failing = (p.build?.checks || p.suites || []).filter((x) => x.state === 'fail').map((x) => x.name);
     import('../notify.mjs').then((m) => m.notify({ type: 'qa', title: `${p.app}: QA failing`, body: failing.slice(0, 4).join(', ') || 'a suite failed', url: '/#/qa', key: `qa:${p.app}:${p.latest?.endedAt || ''}` })).catch(() => {});
   }
 }

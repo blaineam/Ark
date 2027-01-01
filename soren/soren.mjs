@@ -346,6 +346,10 @@ function usage() {
   ${c.plume('ci')} <project> [suite…]      CI entrypoint: table + JUnit XML + JSON + strict exit code
   ${c.plume('list')}                       projects that have a soren config
   ${c.plume('import-history')}             rebuild ~/.soren run history from transcripts, logs, ci snapshots and Xcode results
+  ${c.plume('add')} <project> <suite> --log <file> --commit <sha> [--host <machine>] [--line <name>] [--at <time>]
+                            store the result of a run Soren didn't start, read from its log
+  ${c.plume('add')} --from <file.json> [--dry-run]   the same for a list of builds and results
+  ${c.plume('build')} <project> <version> <build> --commit <sha>   remember which commit a build was made from
   ${c.plume('init')} <project>             scaffold a starter soren.config.mjs
 
   ${c.dim('flags:')}  --quiet (suppress child output)   --junit <path> (ci)
@@ -360,7 +364,7 @@ const [cmd, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((x) => x.startsWith('--')));
 const valOf = (flag) => { const i = rest.indexOf(flag); return i >= 0 ? rest[i + 1] : undefined; };
 // Flags that take a value — their following token is NOT a positional suite name.
-const VALUE_FLAGS = new Set(['--junit']);
+const VALUE_FLAGS = new Set(['--junit', ...(['add', 'build'].includes(cmd) ? ['--log', '--commit', '--host', '--line', '--at', '--from'] : [])]);
 const consumed = new Set();
 rest.forEach((x, i) => { if (VALUE_FLAGS.has(x)) consumed.add(i + 1); });
 const pos = rest.filter((x, i) => !x.startsWith('--') && !consumed.has(i));
@@ -378,6 +382,15 @@ try {
     case 'import-history': {
       const names = (await discoverProjects()).map((p) => p.name);
       await importHistory({ appsRoot: APPS_ROOT, projectNames: names, log: (m) => info(m) });
+      break;
+    }
+    case 'add': case 'build': {
+      const { addAll, addBuild, addResult } = await import('./lib/record.mjs'), dry = flags.has('--dry-run'), commit = valOf('--commit');
+      if (cmd === 'add' && valOf('--from')) { const r = await addAll(valOf('--from'), { find: loadProject, dry, say: (m) => console.log(m) }); info(`${r.added} ${dry ? 'would be added' : 'added'}, ${r.left} not`); break; }
+      const project = await loadProject(pos[0]);
+      if (cmd === 'build') { const b = addBuild(project, { version: pos[1], build: pos[2], commit }, { dry }); info(`${project.name} ${b.version} (${b.build}) was made from ${b.commit.slice(0, 9)}`); break; }
+      const r = addResult(project, { suite: pos[1], commit, log: valOf('--log'), line: valOf('--line'), host: valOf('--host'), at: valOf('--at') }, { dry });
+      info(`${project.name} ${pos[1]}: ${r.ok ? 'passed' : 'FAILED'}, ${r.summary}, on ${r.commit.slice(0, 9)}${r.seen ? ' (already there)' : ''}`);
       break;
     }
     case 'init': await cmdInit(pos[0]); break;

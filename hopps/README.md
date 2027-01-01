@@ -107,6 +107,7 @@ default. The ones you are most likely to set by hand:
 | `aliasSources` | folders of `.swift` files whose `name: "…"` entries become app aliases (`MyApp Helper` → MyApp) |
 | `qa.paused`, `qa.foreignTargets`, `qa.vendoredDirs` | hold automatic QA runs; coverage targets and folder names that are dependencies rather than your code |
 | `qa.github`, `qa.githubJobs` | `false` stops reading test runs from GitHub; `{ "MyApp": { "job name": "suite" } }` files a job's result under a suite |
+| `qa.githubWorkflows` | `{ "MyApp": ["apple.yml"] }` names workflow files that are test runs whatever they are called, on any branch |
 | `security.audit` | your private audit file for the Security page: `{ "repo": "you/private-repo", "path": "audit.json", "ref": "main" }` or `{ "file": "~/audit.json" }`; set it with `hopps security audit` |
 | `jobs.autoDigest` | `false` turns off the weekly AI digest |
 | `ntfy`, `push.subject`, `mesh` | notifications and multiple nodes, below |
@@ -174,7 +175,11 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
   Test runs that GitHub did for an app's own repository are read through `gh`: each card shows them as they go (waiting for
   a Mac, running, passed, failed), and a finished run counts like one done here, suite by suite when it uploads Soren's
   results, job by job when it doesn't. A card is green only when everything passed on the version tested last. A result
-  from before the code changed, red or green, is shown as an older one that waits for its next run, and raises no alarm. `qa.github: false` turns this off.
+  from before the code changed, red or green, is shown as an older one that waits for its next run, and raises no alarm. A run that was stopped counts for the jobs it had finished. `qa.github: false` turns this off.
+- **Did this build's code pass?** Once `soren build MyApp 1.2 34 --commit <sha>` has noted which commit a build was made from,
+  the app's card is judged by that build: the one with the store, or the newest. Every suite in the app's
+  `release.requireGreen` needs a stored pass on the same app code (only tests, notes, pictures or build setup may differ),
+  wherever it ran. The card names each suite that has none. Runs made outside Soren come in with `soren add`, from their logs.
 - **Globe**: where installs, site visits and traffic, proceeds, updates and ratings come from, per country, on a
   spinnable world (no libraries; Natural Earth outlines). Social has no geography, so it isn't on it.
 - **PDF reports**: 📄 on any view (or `hopps report lm`) prints a multi-page report. It covers headlines with

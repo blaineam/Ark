@@ -45,3 +45,25 @@ export async function olderPasses(dir, suites, run = dir && git(dir)) {
   }
   return { commit: newest, older };
 }
+
+// A commit this checkout hasn't seen (its branch is gone, or was pushed from elsewhere) is asked for twice a day, a
+// few at a time. It only adds to the checkout's store: no branch, no tag and no file moves.
+const asked = new Map(), AGAIN = 12 * 3600_000, FEW = 12;
+async function has(dir, c, run) {
+  const there = () => run('cat-file', '-e', `${c}^{commit}`).then(() => true, () => false);
+  if (await there()) return true;
+  const t = Date.now(), key = `${dir} ${c}`;
+  if (c.length < 40 || t - (asked.get(key) || 0) < AGAIN || [...asked].filter(([k, at]) => k.startsWith(`${dir} `) && t - at < 1800_000).length >= FEW) return false;
+  asked.set(key, t);
+  await run('fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', c).catch(() => {});
+  return there();
+}
+/** Which files of the app itself differ between two commits → [] when the app's code is the same, null when it can't be
+ *  told. `tests`: paths of this app that hold only tests or test tools, besides the usual ones. */
+export async function differing(dir, a, b, tests = [], run = dir && git(dir)) {
+  if (!SHA.test(a || '') || !SHA.test(b || '')) return null;
+  if (a === b) return [];
+  if (!run || !(await has(dir, a, run)) || !(await has(dir, b, run))) return null;
+  const files = await once(`${dir} f ${a} ${b}`, async () => (await run('diff', '--name-only', a, b, '--')).split('\n').filter(Boolean));
+  return files ? files.filter((f) => !ASIDE.test(f) && !tests.some((t) => f === t || f.startsWith(t.endsWith('/') ? t : `${t}/`))) : null;
+}

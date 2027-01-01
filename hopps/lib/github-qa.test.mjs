@@ -19,9 +19,10 @@ const suite = (o = {}) => ({ name: 'unit', ok: true, ms: 10, summary: '12 tests,
 const dir = join(HOME, 'Kite'); mkdirSync(dir); writeFileSync(join(dir, 'soren.config.mjs'), "export default { name: 'Kite', suites: { unit: {} } };");
 const apps = [{ name: 'Kite', dir }], repoOf = async () => REPO, clock = () => NOW;
 
-test('only finished test runs of the own code count: no pull request, no try-out, no stopped run', () => {
-  assert.ok(Q.counts(run(), REPO)); assert.ok(Q.counts(run({ path: '.github/workflows/full-run.yml', conclusion: 'failure' }), REPO));
-  for (const o of [{ event: 'pull_request' }, { conclusion: 'cancelled' }, { status: 'in_progress', conclusion: null }, { head_repository: { full_name: 'stranger/kite' } }, { path: '.github/workflows/release.yml' }, { head_branch: 'probe/one' }, { head_branch: 'tests/tmp-repeat' }, { head_branch: 'claude/idea' }]) assert.ok(!Q.counts(run(o), REPO), JSON.stringify(o));
+test('only finished test runs of the own code count: no pull request and no try-out; a stopped run counts for what it finished', () => {
+  assert.ok(Q.counts(run(), REPO)); assert.ok(Q.counts(run({ path: '.github/workflows/full-run.yml', conclusion: 'failure' }), REPO)); assert.ok(Q.counts(run({ conclusion: 'cancelled' }), REPO));
+  for (const o of [{ event: 'pull_request' }, { status: 'in_progress', conclusion: null }, { head_repository: { full_name: 'stranger/kite' } }, { path: '.github/workflows/release.yml' }, { head_branch: 'probe/one' }, { head_branch: 'tests/tmp-repeat' }, { head_branch: 'claude/idea' }]) assert.ok(!Q.counts(run(o), REPO), JSON.stringify(o));
+  const named = ['apple.yml'], odd = run({ path: '.github/workflows/apple.yml', head_branch: 'ci/try-7' }); assert.ok(!Q.counts(odd, REPO)); assert.ok(Q.counts(odd, REPO, named)); assert.ok(!Q.counts({ ...odd, event: 'pull_request' }, REPO, named));
 });
 
 test('a suite split over several machines passes only when every part is there and passed', () => {
@@ -43,8 +44,8 @@ test('a run is taken once; without result files it counts by job, and only the n
   const runs = [run({ id: 3, updated_at: ago(1) }), run({ id: 2, conclusion: 'failure', updated_at: ago(5) })];
   const api = async (p) => ({ status: 200, body: /\/artifacts/.test(p) ? { artifacts: [] } : /\/jobs/.test(p) ? { jobs: [job(), job({ name: 'Lint', conclusion: 'failure', steps: [{ name: 'run', conclusion: 'failure' }] })] } : { workflow_runs: runs } });
   const o = { cfg: {}, apps, api, repoOf, clock };
-  assert.match(await Q.collect(o), /1 new run/); assert.match(await Q.collect(o), /0 new runs/);
-  const files = readdirSync(join(process.env.SOREN_CONFIG_DIR, 'runs/kite')); assert.equal(files.length, 1);
+  assert.match(await Q.collect(o), /2 new runs/); assert.match(await Q.collect(o), /0 new runs/);
+  const files = readdirSync(join(process.env.SOREN_CONFIG_DIR, 'runs/kite')); assert.equal(files.length, 2);
   const rec = JSON.parse(readFileSync(join(process.env.SOREN_CONFIG_DIR, 'latest/kite.json'), 'utf8'));
   assert.deepEqual(rec.suites.map((s) => [s.name, s.ok]), [['GitHub: iPhone', true], ['GitHub: Lint', false]]); assert.match(rec.suites[1].summary, /failed at "run"/);
   assert.match(await Q.collect({ ...o, cfg: { qa: { github: false } } }), /off/);

@@ -179,6 +179,12 @@ A record has the project, kind, `ok`, start/end times, host, and per suite its t
 result, duration and summary; failing suites keep the last 2,000 characters of (masked) output. Nothing from the
 environment or credentials is written.
 
+`soren add MyApp unit --log run.log --commit <sha> --host my-vm` stores a run that Soren didn't start itself, such as one in a
+test VM. The log decides: counts are read from it (Xcode, Swift Testing, cargo, node, Playwright, Soren's own table, or one
+`name exit=0 …` line with `--line`), a log without a test result is refused, a failing one is stored as a failure, and a copy
+is kept in `~/.soren/evidence`. `--from list.json` does many at once, `--dry-run` only says what it would do.
+`soren build MyApp 1.2 34 --commit <sha>` notes which commit a build was made from, so Hopps can judge that build.
+
 `soren import-history` backfills runs made before this existed, from the run tables in Claude Code transcripts,
 saved log files, `soren-results.json` snapshots and the Xcode result bundles in Soren's build folders.
 

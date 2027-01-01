@@ -1673,6 +1673,11 @@ function qaState(p) {
   if (p.running) return { k: 'running', label: 'Running', icon: '⏳' };
   if (!p.latest) return { k: 'none', label: 'No runs yet', icon: '·' };
   const st = p.state || ((p.ok ?? p.latest.ok) ? 'pass' : 'fail');
+  // Judged by a build's code: how much of what its release needs has passed on it.
+  if (p.build) {
+    const c = p.build.checks, n = c.filter((x) => x.state === 'pass').length, bad = c.filter((x) => x.state === 'fail').length;
+    return st === 'pass' ? { k: 'pass', label: 'All passed', icon: '✓' } : st === 'fail' ? { k: 'fail', label: `${bad} failing`, icon: '✕' } : st === 'error' ? { k: 'error', label: "Couldn't verify", icon: '!' } : { k: 'part', label: `${n} of ${c.length} passed`, icon: '◐' };
+  }
   // A green from weeks ago says nothing about today's code: show how old it is instead of a plain "Passing".
   const days = Math.floor((Date.now() - Date.parse(p.latest.endedAt)) / 864e5);
   // Green means the version tested last passed everything, wherever each part ran.
@@ -1769,15 +1774,16 @@ async function qaView() {
   const ps = d.projects.filter((p) => !p.archived);
   const count = (k) => ps.filter((p) => qaState(p).k === k).length;
   const lastRun = ps.map((p) => p.latest?.endedAt).filter(Boolean).sort().pop();
-  const order = { fail: 0, running: 1, error: 2, older: 3, pass: 4, old: 5, none: 6 };
+  const order = { fail: 0, running: 1, error: 2, part: 3, older: 4, old: 5, none: 6, pass: 7 };
   const sorted = [...ps].sort((a, b) => order[qaState(a).k] - order[qaState(b).k] || (b.latest?.endedAt || '').localeCompare(a.latest?.endedAt || '') || a.app.localeCompare(b.app));
-  view.innerHTML = `<h1>QA</h1><p class="sub">What Soren 🦉 last saw for every app. QA isn't on a clock: Hopps runs it when a release is getting ready (main has untested commits) or a new macOS, Xcode or simulator runtime lands — or when you press Run QA.${d.toolchain ? ` This Mac: macOS ${esc(d.toolchain.os || '?')} · Xcode ${esc(d.toolchain.xcode || '?')}.` : ''}</p>
+  view.innerHTML = `<h1>QA</h1><p class="sub">Each app is judged by the code in the build that is with the store, or in its newest one. Passes from GitHub and the test machines count together when they tested that same code. QA isn't on a clock: Hopps runs it when a release is getting ready (main has untested commits) or a new macOS, Xcode or simulator runtime lands — or when you press Run QA.${d.toolchain ? ` This Mac: macOS ${esc(d.toolchain.os || '?')} · Xcode ${esc(d.toolchain.xcode || '?')}.` : ''}</p>
   <div class="stat-strip">
     <div class="qa-stat fail"><b>${count('fail')}</b><span>failing</span></div>
     <div class="qa-stat running"><b>${count('running')}</b><span>running now</span></div>
     <div class="qa-stat warn"><b>${count('error')}</b><span>couldn't verify</span></div>
-    <div class="qa-stat"><b>${count('older')}</b><span>older result, next run to come</span></div>
     <div class="qa-stat pass"><b>${count('pass')}</b><span>passing</span></div>
+    <div class="qa-stat info"><b>${count('part')}</b><span>some tests have no result yet</span></div>
+    <div class="qa-stat"><b>${count('older')}</b><span>older result, next run to come</span></div>
     <div class="qa-stat warn"><b>${count('old')}</b><span>passed 2+ weeks ago</span></div>
     <div class="qa-stat none"><b>${count('none')}</b><span>not run since history began</span></div>
     <div class="qa-stat running"><b>${ps.reduce((n, p) => n + (p.github?.runs || []).filter((r) => !r.endedAt).length, 0)}</b><span>runs going on GitHub</span></div>
@@ -1787,6 +1793,21 @@ async function qaView() {
   ${d.coverage ? `<h2 style="margin-top:24px">Coverage</h2><p class="muted small" style="margin-top:-6px"><b>Line coverage</b> is measured: the share of your app's own code lines Soren's test runs executed (Xcode coverage, best result per target). Grades: good ≥ 60%, fair ≥ 35%. Apps without a measured run fall back to an estimate from test density (generated code excluded).</p>
   <div class="card scroll-x"><table class="cov-t"><thead><tr><th>App</th><th class="num" data-dir="asc">Line coverage</th><th class="num">Tests / kLOC</th><th class="num">Test cases</th><th class="num">Code (kLOC)</th><th class="num">Soren suites</th><th>Grade</th><th class="num" data-nosort><span class="sr-only">Trend</span></th></tr></thead><tbody>${d.coverage.rows.filter((r) => !r.archived).map((r) => `<tr><td><a href="#/app/${encodeURIComponent(r.app)}">${esc(r.app)}</a></td><td class="num" data-sort="${r.coverage ? r.coverage.percent : ''}">${r.coverage ? `<span class="covbar"><i style="width:${Math.min(100, r.coverage.percent)}%"></i></span><b>${r.coverage.percent}%</b>` : '<span class="muted" title="No Apple test run with coverage yet">—</span>'}</td><td class="num" data-sort="${r.perK}">${r.perK}${r.coverage ? '' : ' <span class="muted small">est.</span>'}</td><td class="num">${fmt(r.cases)}</td><td class="num" data-sort="${r.srcLines}">${(r.srcLines / 1000).toFixed(1)}</td><td class="num">${r.suites || '<span style="color:var(--serious)">none</span>'}</td><td><span class="cov-grade ${r.grade}">${{ none: 'not in Soren', thin: 'thin', fair: 'fair', good: 'good' }[r.grade]}</span></td><td class="num">${(d.coverage.trend?.[r.app] || []).length > 1 ? spark(d.coverage.trend[r.app], 70, 20) : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
   ${archived.length ? `<details class="qa-archived"><summary>Archived · ${archived.length} — not maintained, never counted as failing</summary><div class="qa-grid">${archived.map((p) => qaCard(p)).join('')}</div></details>` : ''}`;
+}
+const QA_MARK = { pass: '✓', fail: '✕', error: '!', missing: '○' };
+// What the build's release needs, check by check, with where and when each passed. What has no pass on this code is named.
+function qaBuild(b) {
+  const where = { store: 'with the store now', live: 'on sale' }[b.at] || 'not at the store yet', by = (c) => `${c.host || 'Soren'} · ${ago(c.at)}`;
+  const why = (c) => { const l = c.last; if (!l) return 'no result stored'; const on = l.commit ? `<code>${esc(l.commit.slice(0, 7))}</code>` : 'unknown code', d = l.differs;
+    return `${l.state === 'pass' ? 'passed' : l.state === 'fail' ? 'failed' : 'gave no result'} ${ago(l.at)} on ${on}${d?.n ? `, where ${d.n} ${d.n === 1 ? 'file of the app differs' : 'files of the app differ'}` : ', which can\'t be compared'}`; };
+  const miss = b.checks.filter((c) => c.state === 'missing'), bad = b.checks.filter((c) => c.state === 'fail' || c.state === 'error');
+  return `<div class="qa-build"><div class="small"><b>Version ${esc(b.version)} (${esc(b.build)})</b> <span class="muted">${where} · code <code>${esc(b.commit.slice(0, 7))}</code></span></div>
+    <ul class="qa-suites">${b.checks.map((c) => `<li class="${c.state}" title="${esc(c.summary || '')}"><i aria-hidden="true">${QA_MARK[c.state]}</i>${esc(c.name)}<em>${c.state === 'missing' ? 'no pass on this code' : by(c)}</em></li>`).join('')}</ul>
+    ${bad.map((c) => `<details class="qa-fail"><summary><b>${esc(c.name)}</b> ${c.state === 'fail' ? 'failed' : 'gave no result'} (${esc(c.summary)})</summary>${c.tail ? `<pre class="wrap">${esc(c.tail)}</pre>` : ''}</details>`).join('')}
+    ${miss.length ? `<details class="qa-past"><summary>${miss.length === 1 ? `<b>${esc(miss[0].name)}</b> has` : `${miss.length} checks have`} no stored pass on this build's code</summary><ul class="sec-l">${miss.map((c) => `<li><b>${esc(c.name)}</b>: ${why(c)}.</li>`).join('')}</ul></details>` : ''}
+    ${b.also?.length ? `<div class="small muted">Not needed for the release, and not passing on this code: ${b.also.map((c) => esc(c.name)).join(', ')}.</div>` : ''}
+    ${b.unknown ? `<div class="small muted">The store has ${esc(b.unknown.version)}${b.unknown.build ? ` (${esc(b.unknown.build)})` : ''}. Nobody noted which code that build was made from, so this is the newest one that was.</div>` : ''}
+    ${b.next ? `<div class="small">Next: ${esc(b.next.version)} (${esc(b.next.build)}), ${b.next.passed} of ${b.next.of} passed${b.next.failed.length ? `, failing: ${b.next.failed.map(esc).join(', ')}` : ''}.</div>` : ''}</div>`;
 }
 function qaCard(p) {
     const st = p.archived ? { k: 'archived', label: 'Archived', icon: '🗄' } : qaState(p);
@@ -1805,17 +1826,19 @@ function qaCard(p) {
     // One suite, or a handful of tests, is too little to trust a green badge.
     const thin = p.cov ? ['thin', 'none'].includes(p.cov.grade) : known.length === 0;
     const cover = `${known.length} ${known.length === 1 ? 'suite' : 'suites'}${p.coverage ? ` · ${p.coverage.percent}% of lines covered` : ''}${p.cov ? ` · ${fmt(p.cov.cases)} tests` : p.tests ? ` · ${fmt(p.tests)} tests` : ''}${p.platforms?.length ? ` · ${p.platforms.join(', ')}` : ''}`;
+    const listed = suites.length ? `<ul class="qa-suites">${suites.map((x) => `<li class="${x.state}${x.older ? ' older' : ''}" title="${esc(x.summary || '')}${x.older ? ' · on an older version of the code' : ''}"><i aria-hidden="true">${x.state === 'pass' ? '✓' : x.state === 'fail' ? '✕' : x.state === 'error' ? '!' : x.state === 'old' ? '◷' : x.state === 'skip' || x.state === 'stale' ? '–' : x.state === 'notrun' ? '○' : '⏳'}</i>${esc(x.name)}${x.ms ? `<em>${durMs(x.ms)}</em>` : ''}${x.endedAt && p.suites ? `<em>${ago(x.endedAt)}</em>` : ''}</li>`).join('')}</ul>` : '';
     return `<article class="qa-card ${st.k}">
       <header><span class="appicon-wrap">${icon(p.icon)}</span><div><h3>${esc(p.app)}</h3><div class="muted small">${p.running ? `started ${ago(p.running.startedAt)} · ${esc(p.running.kind)}` : L ? `${esc(L.kind)} · ${ago(L.endedAt)} · ${durMs(Date.parse(L.endedAt) - Date.parse(L.startedAt))}` : 'Run <span class="mono">soren run ' + esc(p.project) + '</span>'}</div></div>
         <span class="qa-badge ${st.k}"><i aria-hidden="true">${st.icon}</i>${st.label}</span></header>
-      ${suites.length ? `<ul class="qa-suites">${suites.map((x) => `<li class="${x.state}${x.older ? ' older' : ''}" title="${esc(x.summary || '')}${x.older ? ' · on an older version of the code' : ''}"><i aria-hidden="true">${x.state === 'pass' ? '✓' : x.state === 'fail' ? '✕' : x.state === 'error' ? '!' : x.state === 'old' ? '◷' : x.state === 'skip' || x.state === 'stale' ? '–' : x.state === 'notrun' ? '○' : '⏳'}</i>${esc(x.name)}${x.ms ? `<em>${durMs(x.ms)}</em>` : ''}${x.endedAt && p.suites ? `<em>${ago(x.endedAt)}</em>` : ''}</li>`).join('')}</ul>` : ''}
+      ${p.build && !p.running ? qaBuild(p.build) : ''}
+      ${p.build && !p.running ? `<details class="qa-all"><summary>Every suite's newest result, on any code</summary>${listed}</details>` : listed}
       ${known.length ? `<div class="qa-cover${thin ? ' thin' : ''}">${esc(cover)}${thin ? ' · <b>thin coverage</b>' : ''}</div>` : ''}
       ${p.needs?.length || tested || !p.archived ? `<div class="qa-needs">${p.needs?.length ? p.needs.map((r) => `<span class="pill warn" title="${r.kind === 'release' ? 'A release is getting ready' : 'The toolchain changed'}">Needs QA · ${esc(r.text)}</span>`).join(' ') : ''}${tested ? `<span class="muted small">${tested}</span>` : ''}${p.archived || p.running ? '' : p.qaJob ? `<span class="pill">QA ${p.qaJob.status === 'running' ? 'running' : 'queued'} · job #${p.qaJob.id}</span>` : `<button class="btn sm" data-run-qa="${esc(p.app)}">▶ Run QA</button>`}</div>` : ''}
-      ${p.older ? `<div class="small muted">${p.older} ${p.older === 1 ? 'suite' : 'suites'} passed on older code than ${esc((p.testedCommit || '').slice(0, 7))}, the version tested last.</div>` : ''}
+      ${p.older && !p.build ? `<div class="small muted">${p.older} ${p.older === 1 ? 'suite' : 'suites'} passed on older code than ${esc((p.testedCommit || '').slice(0, 7))}, the version tested last.</div>` : ''}
       ${gh.length ? `<div class="qa-ghs"><h4>On GitHub</h4>${gh.map(ghRun).join('')}</div>` : ''}
       ${p.days?.length > 1 ? `<div class="qa-history" aria-label="How each of the last ${p.days.length} days that had runs ended, oldest first">${p.days.map((h) => `<span class="${h.state}" title="${esc(h.date)}: ${h.state === 'pass' ? 'ended green' : h.state === 'error' ? 'a suite ended without a test report' : 'ended with failing tests'} — ${esc(h.suites)}"></span>`).join('')}<em class="muted small">recent runs</em></div>` : ''}
-      ${past.length ? `<details class="qa-past"><summary>${past.length} ${past.length === 1 ? 'suite has' : 'suites have'} no pass yet on the code since then</summary><ul class="sec-l">${past.map((x) => `<li><b>${esc(x.name)}</b> ${x.was === 'error' ? 'gave no test report' : 'failed'} ${ago(x.endedAt)}${x.commit ? ` on <code>${esc(x.commit.slice(0, 7))}</code>` : ''}. <span class="muted">${esc(x.summary || '')}</span></li>`).join('')}</ul></details>` : ''}
-      ${fails.length ? `<details class="qa-fail"><summary>${fails.map((x) => `<b>${esc(x.name)}</b> ${x.state === 'error' ? 'no test report' : 'failing'}${x.since ? ` since ${ago(x.since)}` : ''} (${esc(x.summary)})`).join(' · ')}</summary>${fails.map((x) => x.tail ? `<pre class="wrap">${esc(x.tail)}</pre>` : '').join('') || '<div class="muted small" style="margin-top:6px">Imported from an earlier run: no output was kept. The next <span class="mono">soren run</span> records it.</div>'}</details>` : ''}
+      ${past.length && !p.build ? `<details class="qa-past"><summary>${past.length} ${past.length === 1 ? 'suite has' : 'suites have'} no pass yet on the code since then</summary><ul class="sec-l">${past.map((x) => `<li><b>${esc(x.name)}</b> ${x.was === 'error' ? 'gave no test report' : 'failed'} ${ago(x.endedAt)}${x.commit ? ` on <code>${esc(x.commit.slice(0, 7))}</code>` : ''}. <span class="muted">${esc(x.summary || '')}</span></li>`).join('')}</ul></details>` : ''}
+      ${fails.length && !p.build ? `<details class="qa-fail"><summary>${fails.map((x) => `<b>${esc(x.name)}</b> ${x.state === 'error' ? 'no test report' : 'failing'}${x.since ? ` since ${ago(x.since)}` : ''} (${esc(x.summary)})`).join(' · ')}</summary>${fails.map((x) => x.tail ? `<pre class="wrap">${esc(x.tail)}</pre>` : '').join('') || '<div class="muted small" style="margin-top:6px">Imported from an earlier run: no output was kept. The next <span class="mono">soren run</span> records it.</div>'}</details>` : ''}
     </article>`;
 }
 
