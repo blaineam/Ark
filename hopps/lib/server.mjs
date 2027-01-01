@@ -583,6 +583,7 @@ route('GET', '/api/qa', async () => {
   const arch = archivedApps();
   const trend = Object.fromEntries(all(`SELECT app, min(date) d0, max(date) d1 FROM facts WHERE source = 'coverage' AND metric = 'test_cases' GROUP BY app`).map((x) => [x.app, all(`SELECT date, value FROM facts WHERE source = 'coverage' AND metric = 'test_cases' AND app = ? AND dim = '' ORDER BY date`, x.app).map((r) => r.value)]));
   const needs = JSON.parse(get("SELECT json FROM snapshots WHERE source = 'soren' AND app = '_qa' AND key = 'needs'")?.json || 'null');
+  const onGithub = JSON.parse(get("SELECT json FROM snapshots WHERE source = 'soren' AND app = '_qa' AND key = 'github'")?.json || 'null')?.apps || {};
   const queued = new Map(all(`SELECT app, status, id FROM jobs WHERE kind = 'qa' AND status IN ('queued','running')`).map((x) => [x.app, x]));
   // The census (test counts, kLOC) is rebuilt every few hours, but the measured line coverage in it is
   // only a copy of the Soren status from that moment: a table that stayed hours behind every new run.
@@ -596,7 +597,7 @@ route('GET', '/api/qa', async () => {
       return { ...r, coverage: m, basis: 'measured', grade: r.suites === 0 ? 'none' : m.percent >= 60 ? 'good' : m.percent >= 35 ? 'fair' : 'thin' };
     }).sort((x, y) => (x.coverage?.percent ?? x.perK) - (y.coverage?.percent ?? y.perK));
   }
-  return { coverage: censusNow ? { ...censusNow, trend } : null, updated: snap?.updated || null, toolchain: needs?.toolchain || null, toolchainChangedAt: needs?.toolchainChangedAt || null, projects: status.projects.map((p) => ({ ...p, needs: needs?.apps?.[p.app] || null, qaJob: queued.get(p.app) || null, archived: arch.has(p.app), icon: iconOf(p.app), cov: covRows[p.app] || null })) };
+  return { coverage: censusNow ? { ...censusNow, trend } : null, updated: snap?.updated || null, toolchain: needs?.toolchain || null, toolchainChangedAt: needs?.toolchainChangedAt || null, projects: status.projects.map((p) => ({ ...p, needs: needs?.apps?.[p.app] || null, github: onGithub[p.app] || null, qaJob: queued.get(p.app) || null, archived: arch.has(p.app), icon: iconOf(p.app), cov: covRows[p.app] || null })) };
 });
 // Run QA for one app now (the dashboard's "Run QA" button). Worker-only; forwarded from other nodes.
 route('POST', '/api/app/:name/qa', async ({ params }) => {
@@ -699,8 +700,8 @@ route('GET', '/api/income', async ({ q }) => {
 // Findings that aren't fixed yet: behind the same sign-in as everything else, and never in a report or an AI prompt.
 const securityBoard = async () => { const L = listings(); return (await import('./posture.mjs')).current((await visibleApps()).map((a) => ({ name: a.name, icon: L.get(a.name)?.icon || siteIcon(a.name), archived: a.archived }))); };
 route('GET', '/api/security', async () => {
-  const { CHECKS, STATES } = await import('./posture.mjs'), collector = COLLECTORS.find((c) => c.meta.name === 'security'), cfg = await loadConfig();
-  return { ...(await securityBoard()), checkNames: CHECKS, states: STATES, configured: Boolean(cfg.security?.audit), missing: await collector.needs(), run: get("SELECT status, last_ok, last_error, detail FROM runs WHERE source = 'security'") || null };
+  const { CHECKS, STATES, STAGE_NAMES } = await import('./posture.mjs'), collector = COLLECTORS.find((c) => c.meta.name === 'security'), cfg = await loadConfig();
+  return { ...(await securityBoard()), checkNames: CHECKS, states: STATES, stageNames: STAGE_NAMES, configured: Boolean(cfg.security?.audit), missing: await collector.needs(), run: get("SELECT status, last_ok, last_error, detail FROM runs WHERE source = 'security'") || null };
 });
 
 // ---- the sales loop --------------------------------------------------------------------------------

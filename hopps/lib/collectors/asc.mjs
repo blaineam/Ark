@@ -45,7 +45,7 @@ export async function appId(a, A) {
 }
 
 // ---- versions -------------------------------------------------------------
-async function versions(a, id, A) {
+export async function versions(a, id, A) {
   const byPlatform = {};
   for (const platform of ['IOS', 'MAC_OS', 'TV_OS', 'VISION_OS']) {
     // `built` = when the attached build was uploaded. A version record can be created days before the

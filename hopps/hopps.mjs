@@ -417,8 +417,8 @@ switch (cmd) {
     }
     const d = (await import('./lib/posture.mjs')).current((await loadApps(cfg)).filter((x) => !x.ignore && x.name !== 'Archived'));
     if (flags.json) { console.log(JSON.stringify(d, null, 2)); break; }
-    const color = { red: c.red, yellow: c.yellow, unknown: c.gray, green: c.green };
-    console.log(`${tag} ${c.dim(`GitHub read ${d.githubAt || 'never'} · audit ${d.audit?.last?.slice(0, 10) || 'none'}`)}\n${d.apps.filter((x) => !x.archived).map((x) => `  ${color[x.status]('●')} ${x.name.padEnd(28)} ${x.worst?.text || c.dim(x.status === 'unknown' ? 'a check is missing or too old' : '')}`).join('\n')}`);
+    const color = { red: c.red, yellow: c.yellow, unknown: c.gray, waiting: c.cyan || c.dim, green: c.green };
+    console.log(`${tag} ${c.dim(`GitHub read ${d.githubAt || 'never'} · audit ${d.audit?.last?.slice(0, 10) || 'none'}`)}\n${d.apps.filter((x) => !x.archived).map((x) => `  ${color[x.status]('●')} ${x.name.padEnd(28)} ${x.worst?.text || c.dim(x.status === 'unknown' ? 'a check is missing or too old' : x.status === 'waiting' ? 'fixed, waiting for review' : '')}`).join('\n')}`);
     break;
   }
   case 'growth': {

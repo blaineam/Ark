@@ -85,7 +85,7 @@ export async function readRepo(repo, { api = ghApi, before = null, at = now(), o
 }
 
 export const repoFromRemote = (url) => { const m = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(String(url || '').trim()); return m && isRepo(m[1]) ? m[1] : null; };
-async function remoteOf(app) {
+export async function remoteOf(app) {
   for (const dir of [app.repoDir, app.dir].filter(Boolean)) {
     try { const r = repoFromRemote((await run('git', ['-C', dir, 'remote', 'get-url', 'origin'], { timeout: 10_000 })).stdout); if (r) return r; } catch { /* no checkout here */ }
   }

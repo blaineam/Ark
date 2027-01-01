@@ -36,7 +36,7 @@ test('green needs every check, in time', () => {
 test('an app nobody audited shows up as unknown, and is not listed twice', () => {
   const b = P.board({ now: NOW, audit: audit([{ id: 'kite', aliases: ['Neon Kite'] }]), github: github({ kite: repo(), drum: repo() }), known: [{ name: 'neon kite' }, { name: 'Other name', repo: 'Example/Kite' }, { name: 'Drum', repo: 'example/drum' }] });
   assert.deepEqual(b.apps.map((a) => [a.name, a.status]), [['Drum', 'unknown'], ['kite', 'green']]);
-  assert.deepEqual(b.counts, { red: 0, yellow: 0, unknown: 1, green: 1 });
+  assert.deepEqual(b.counts, { red: 0, yellow: 0, unknown: 1, waiting: 0, green: 1 });
 });
 
 test('colors follow the worst open finding; fixed, accepted and not-yet-released ones do not count', () => {
@@ -83,6 +83,53 @@ test('a broken audit file is refused; odd entries are dropped', () => {
   assert.throws(() => P.parseAudit('{"apps":[]}'), /needs/);
   const a = P.parseAudit({ owner: 'example', apps: [{ id: 'k', name: 'K', repos: ['../x', 'ok', 'a/b/c'] }], findings: [{ id: 'x', title: 'no app', apps: ['zz'] }, null] });
   assert.deepEqual(a.apps[0].repos, ['example/ok']); assert.equal(a.findings.length, 0);
+});
+
+// ---- from a fix in the code to a fix that is out ---------------------------------------------------
+const store = (state, o = {}) => ({ kite: { readAt: ago(0), versions: [{ platform: 'IOS', version: '2.0', build: '20', state }], ...o } });
+const fixed2 = (o = {}) => finding({ state: 'in the next release', ships: [{ app: 'kite', version: '2.0', build: '20', platform: 'IOS' }], ...o });
+const row = (f, stores, now = NOW) => P.board({ now, audit: audit([{ id: 'kite' }], [f]), github: github({ kite: repo() }), stores }).apps[0];
+
+test('a fix moves from the code to the store to people by itself, and only then stops alarming', () => {
+  const at = (f, s) => { const r = row(f, s); return [[...r.open, ...r.waiting][0]?.stage || 'released', r.status]; };
+  assert.deepEqual(at(finding({ state: 'fix written' })), ['open', 'red'], 'written is not fixed');
+  assert.deepEqual(at(finding({ state: 'in the next release' })), ['applied', 'red']);
+  assert.deepEqual(at(fixed2(), store('PREPARE_FOR_SUBMISSION')), ['applied', 'red']);
+  assert.deepEqual(at(fixed2({ ships: [{ app: 'kite', version: '2.0', build: '20', platform: 'IOS', tested: true }] }), store('PREPARE_FOR_SUBMISSION')), ['tested', 'red']);
+  for (const s of ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'PENDING_DEVELOPER_RELEASE']) assert.deepEqual(at(fixed2(), store(s)), ['submitted', 'waiting'], s);
+  assert.deepEqual(at(fixed2(), store('READY_FOR_SALE')), ['released', 'green']);
+  for (const s of ['REJECTED', 'METADATA_REJECTED', 'DEVELOPER_REJECTED']) assert.deepEqual(at(fixed2(), store(s)), ['applied', 'red'], `${s}: open again`);
+  assert.deepEqual(at(fixed2()), ['applied', 'red'], 'a store nobody read says nothing');
+});
+
+test('only a version that holds the fix counts', () => {
+  const s = (v) => row(fixed2(), { kite: { readAt: ago(0), versions: v } }).status, v = (version, build, state = 'WAITING_FOR_REVIEW', platform = 'IOS') => ({ platform, version, build, state });
+  assert.equal(s([v('2.0', '19')]), 'red', 'an older build of the same version');
+  assert.equal(s([v('2.0', null)]), 'red', 'a build nobody knows');
+  assert.equal(s([v('1.9', '30')]), 'red', 'an older version');
+  assert.equal(s([v('2.0', '20', 'READY_FOR_SALE', 'MAC_OS')]), 'red', 'another platform');
+  assert.equal(s([v('2.1', '3')]), 'waiting', 'a later version');
+  assert.equal(row(fixed2(), store('WAITING_FOR_REVIEW', { readAt: ago(3) })).status, 'red', 'a store read days ago');
+  const both = fixed2({ ships: [{ app: 'kite', version: '2.0', platform: 'IOS' }, { app: 'kite', platform: 'ANDROID' }] });
+  assert.equal(row(both, store('READY_FOR_SALE')).open[0].stage, 'applied', 'the version furthest behind decides');
+});
+
+test('a check whose findings are all with the store is waiting, not found', () => {
+  const a = (state) => P.board({ now: NOW, audit: audit([{ id: 'kite', checks: checks({ privacy: { r: 'found', at: ago(1) } }) }], [fixed2({ severity: 'medium', covers: 'privacy' })]), github: github({ kite: repo() }), stores: store(state) }).apps[0];
+  assert.deepEqual([a('WAITING_FOR_REVIEW').checks.privacy.r, a('WAITING_FOR_REVIEW').status], ['waiting', 'waiting']);
+  assert.deepEqual([a('REJECTED').checks.privacy.r, a('REJECTED').status], ['found', 'yellow']);
+});
+
+test('what is left: not fixed, and fixed but not tested; what is with the store is in neither', () => {
+  const two = audit([{ id: 'kite' }, { id: 'drum' }], [
+    finding({ id: 'a', severity: 'low', state: 'fix written', short: 'Short words', waits: 'The next build' }), finding({ id: 'b', severity: 'medium', state: 'new' }),
+    finding({ id: 'c', state: 'in the next release' }), fixed2({ id: 'd' }), finding({ id: 'e', state: 'fixed' }), finding({ id: 'f', severity: 'info', state: 'new' }),
+    finding({ id: 'g', apps: ['kite', 'drum'], severity: 'medium', ships: [{ app: 'drum' }] }), finding({ id: 'h', state: 'tested' })]);
+  const l = P.left({ audit: two, stores: store('IN_REVIEW'), now: NOW });
+  assert.deepEqual(l.unfixed.map((x) => x.id), ['b', 'g', 'a']); assert.deepEqual(l.untested.map((x) => x.id), ['c']); assert.equal(l.notes, 1);
+  assert.deepEqual([l.unfixed[2].text, l.unfixed[2].waits], ['Short words', 'The next build']);
+  const back = P.left({ audit: two, stores: store('REJECTED'), now: NOW });
+  assert.match(back.unfixed.find((x) => x.id === 'd').waits, /turned down/);
 });
 
 // ---- the collector ------------------------------------------------------------------------------

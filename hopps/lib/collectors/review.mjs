@@ -10,7 +10,7 @@
 // A new rejection raises a critical insight + a Mac notification and starts handling
 // (lib/review.mjs).
 import { all, exec, get, now, kvGet, kvSet } from '../db.mjs';
-import { api as ascApi } from './asc.mjs';
+import { api as ascApi, versions as ascVersions } from './asc.mjs';
 import { onRejection, alertCycle, isLiveState, closeAnsweredRejections } from '../review.mjs';
 
 export const meta = { name: 'review', label: 'App Review', everyMinutes: 15 };
@@ -107,7 +107,10 @@ async function ascCycles(apps, log, A) {
     if (!appId) continue;
     const r = await A.get(`/v1/reviewSubmissions?filter[app]=${appId}&limit=12&include=appStoreVersionForReview&fields[appStoreVersions]=versionString,appStoreState`).catch((e) => { log(`${a.name}: ${e.message}`); return null; });
     if (!r) continue;
-    n += await applyAscSubmissions(a, r, log);
+    const changed = await applyAscSubmissions(a, r, log);
+    // Something moved: read the versions again now, so "which build is with Apple" doesn't wait for the 3-hour pass.
+    if (changed) await ascVersions(a, appId, A).catch((e) => log(`${a.name}: versions: ${e.message}`));
+    n += changed;
   }
   return n;
 }

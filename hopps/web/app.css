@@ -446,3 +446,17 @@ pre.stack .app.top { box-shadow: inset 3px 0 0 var(--s1); }
 .sec-l { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
 .qa-card h4 { margin: 14px 0 6px; font-size: 13px; color: var(--ink-2); }
 .qa-badge.none { color: var(--muted); }
+
+.qa-card.waiting { border-top-color: var(--s1); } .qa-badge.waiting { background: var(--s1-wash); color: var(--ink-2); }
+.sec-t .sec-waiting td:nth-child(2) { color: var(--ink-2); }
+.stage { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
+.stage.open { background: none; box-shadow: inset 0 0 0 1px var(--axis); } .stage.submitted { background: var(--s1-wash); } .stage.released { background: rgba(12,163,12,.12); color: var(--good-ink); }
+.sec-stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.sec-two { display: grid; gap: 16px; margin: 16px 0 8px; } .sec-two > * { min-width: 0; }
+.sec-leftcard h2 { margin-top: 0; } .sec-n { display: inline-block; min-width: 28px; text-align: center; padding: 1px 9px; border-radius: 99px; background: var(--surface-2); color: var(--ink); }
+.sec-d > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.sec-left td { vertical-align: top; white-space: normal; } .sec-left td:nth-child(1) { font-weight: 600; } .sec-left td:nth-child(2) { min-width: 220px; }
+.qa-suites li.pass.older i { color: var(--serious); } .qa-suites li.older::after { content: 'older code'; font-size: 10px; color: var(--serious); margin-left: 4px; }
+.qa-ghs { display: grid; gap: 6px; } .qa-ghs h4 { margin: 4px 0 0; }
+.qa-gh summary { cursor: pointer; font-size: 13px; } .qa-gh .qa-suites { margin: 8px 0; }
+.gh { font-weight: 650; } .gh.passed { color: var(--good-ink); } .gh.failed { color: var(--crit); } .gh.running, .gh.waiting { color: var(--s1); } .gh.stopped { color: var(--muted); }

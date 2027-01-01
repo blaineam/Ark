@@ -5,7 +5,7 @@
 //   ~/.soren/latest/<project>.json          the most recent finished run
 // SOREN_CONFIG_DIR moves all of it (the self-tests use that). Failure output is masked and
 // trimmed to its tail; no environment or credential is ever written.
-import { mkdirSync, writeFileSync, unlinkSync, readdirSync, renameSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, unlinkSync, readdirSync, renameSync, existsSync, readFileSync, utimesSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -39,7 +39,9 @@ export function startRun(project, names, kind) {
     const dir = join(CONFIG_DIR, 'running');
     mkdirSync(dir, { recursive: true });
     handle.runningPath = join(dir, `${handle.slug}-${process.pid}.json`);
-    writeAtomic(handle.runningPath, { project: handle.project, kind, suites: names, startedAt: handle.startedAt, pid: process.pid, host: handle.host });
+    writeAtomic(handle.runningPath, { project: handle.project, kind, suites: names, startedAt: handle.startedAt, pid: process.pid, host: handle.host, beat: true });
+    // A reader on another machine can't see this process. A marker that is touched every minute says the run is alive.
+    setInterval(() => { try { const t = new Date(); utimesSync(handle.runningPath, t, t); } catch { /* gone */ } }, 60_000).unref();
     // Ctrl-C or a crash mustn't leave the project looking busy forever.
     const clear = () => { try { unlinkSync(handle.runningPath); } catch { /* gone */ } };
     process.once('exit', clear);

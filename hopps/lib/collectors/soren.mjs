@@ -9,6 +9,7 @@ import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { putSnapshot, get } from '../db.mjs';
+import { olderPasses } from '../same-code.mjs';
 import { sorenConfigDir, isGuestSuite } from '../qa.mjs';
 
 
@@ -79,12 +80,22 @@ const platformsOf = (name) => {
   return [/ios|iphone|ipad/.test(n) && 'iOS', /mac/.test(n) && 'macOS', /tv/.test(n) && 'tvOS', /watch/.test(n) && 'watchOS', /android/.test(n) && 'Android',
     /desktop|windows|linux|vm-/.test(n) && 'Desktop', /web/.test(n) && 'Web', /e2e/.test(n) && 'End-to-end'].filter(Boolean);
 };
+// A Mac's hostname changes with the network it is on, so the full name can't tell whether a marker is this machine's own.
+const hostKey = (h) => String(h || '').toLowerCase().replace(/\.(local|lan|home|localdomain)\.?$/, '').replace(/[^a-z0-9]/g, '');
+/** Is the run behind a marker still going? Here its process says. Elsewhere (a VM) the marker is touched every minute while
+ *  the run lives; one from an older Soren, which doesn't do that, is believed for two hours. */
+export function stillRunning(r, mtimeMs, now = Date.now(), here = hostname(), isAlive = alive) {
+  if (hostKey(r.host) === hostKey(here)) return isAlive(r.pid);
+  return r.beat ? now - mtimeMs < 5 * 60_000 : now - Date.parse(r.startedAt) < 2 * 3600_000;
+}
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // The suites an app's soren.config.mjs defines, so a suite that has NEVER run (an e2e or VM suite that only runs in a
 // Hank guest, a suite nobody ran yet) shows as "not run" instead of being invisible. Cached by file mtime: re-importing
 // every two minutes would grow the module cache without end.
 const confCache = new Map();
+/** The name an app's soren.config.mjs gives its project; results are filed under it. */
+export const sorenName = async (a) => ((await configuredSuites(a)) ? confCache.get(join(sorenConfigDir(a), 'soren.config.mjs'))?.name || a.name : null);
 export async function configuredSuites(a) {
   const dir = a && sorenConfigDir(a);
   if (!dir) return null;
@@ -95,7 +106,7 @@ export async function configuredSuites(a) {
   if (hit?.m === m) return hit.suites;
   const conf = (await import(`${file}?m=${m}`).catch(() => null))?.default;
   const suites = conf?.suites ? Object.entries(conf.suites).map(([name, s]) => ({ name, type: s?.type || null, description: s?.description || null, guest: isGuestSuite(name, s) })) : null;
-  confCache.set(file, { m, suites });
+  confCache.set(file, { m, suites, name: conf?.name || null });
   return suites;
 }
 
@@ -107,8 +118,8 @@ export async function collect({ cfg, apps }) {
   for (const f of await readdir(join(DIR, 'running')).catch(() => [])) {
     if (!f.endsWith('.json')) continue;
     const r = await readJson(join(DIR, 'running', f)).catch(() => null);
-    // A marker from this machine whose process is gone was abandoned (killed hard).
-    if (!r || (r.host === hostname() && !alive(r.pid))) continue;
+    // A marker nobody stands behind any more was abandoned (the run was killed hard, or its VM went away).
+    if (!r || !stillRunning(r, (await stat(join(DIR, 'running', f)).catch(() => null))?.mtimeMs || 0)) continue;
     entry(r.project).running = { kind: r.kind, suites: r.suites, startedAt: r.startedAt, host: r.host };
   }
   for (const f of await readdir(join(DIR, 'latest')).catch(() => [])) {
@@ -128,7 +139,7 @@ export async function collect({ cfg, apps }) {
       for (const s of run.suites || []) {
         const st = suiteState(s);
         if (st === 'pass' || st === 'skip') delete streaks[s.name]; else streaks[s.name] ||= run.endedAt;
-        bySuite[s.name] = { ...s, endedAt: run.endedAt, kind: run.kind };
+        bySuite[s.name] = { ...s, endedAt: run.endedAt, kind: run.kind, commit: run.commit || null, ...(run.githubRun ? { githubRun: run.githubRun } : {}) };
       }
       if (files.indexOf(h) >= files.length - 20) e.history.push({ ok: run.ok, endedAt: run.endedAt, startedAt: run.startedAt, kind: run.kind,
         suites: run.suites.map((s) => ({ name: s.name, ok: s.ok, skipped: s.skipped, ms: s.ms, summary: s.summary })) });
@@ -141,6 +152,11 @@ export async function collect({ cfg, apps }) {
       const stale = Date.parse(newest) - Date.parse(x.endedAt) > 7 * 864e5;
       return { ...x, state: stale && st !== 'pass' ? 'stale' : st, stale };
     });
+    // A pass on other code than the version tested last isn't a pass of that version.
+    const own = apps.find((x) => x.name === e.app), code = await olderPasses(own?.repoDir || own?.dir, e.suites);
+    e.testedCommit = code.commit;
+    for (const x of e.suites) if (code.older.includes(x.name)) x.older = true;
+    e.older = code.older.length;
     // Measured line coverage: the best figure each app target got from any suite's latest run.
     const tgt = {};
     // Packages the apps depend on (qa.foreignTargets) are not the app's own code: a suite that links one

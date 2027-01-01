@@ -106,6 +106,7 @@ default. The ones you are most likely to set by hand:
 | `imap.host`, `imap.port`, `imap.supportDomains`, `imap.authservIds` | mail; see [Mail that acts](#mail-that-acts) |
 | `aliasSources` | folders of `.swift` files whose `name: "…"` entries become app aliases (`MyApp Helper` → MyApp) |
 | `qa.paused`, `qa.foreignTargets`, `qa.vendoredDirs` | hold automatic QA runs; coverage targets and folder names that are dependencies rather than your code |
+| `qa.github`, `qa.githubJobs` | `false` stops reading test runs from GitHub; `{ "MyApp": { "job name": "suite" } }` files a job's result under a suite |
 | `security.audit` | your private audit file for the Security page: `{ "repo": "you/private-repo", "path": "audit.json", "ref": "main" }` or `{ "file": "~/audit.json" }`; set it with `hopps security audit` |
 | `jobs.autoDigest` | `false` turns off the weekly AI digest |
 | `ntfy`, `push.subject`, `mesh` | notifications and multiple nodes, below |
@@ -170,6 +171,10 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
 - **QA**: Soren's latest result per app (suites, running now, history, failing output), from `~/.soren`. For apps with a
   `soren.config.mjs`, the daemon on a worker also **queues QA runs on its own** when a release is getting ready or the
   toolchain changes. That loads the config and runs your repo's local test suites. `qa.paused: true` stops it.
+  Test runs that GitHub did for an app's own repository are read through `gh`: each card shows them as they go (waiting for
+  a Mac, running, passed, failed), and a finished run counts like one done here, suite by suite when it uploads Soren's
+  results, job by job when it doesn't. A card is green only when everything passed on the version tested last; a pass on
+  older code says so. `qa.github: false` turns this off.
 - **Globe**: where installs, site visits and traffic, proceeds, updates and ratings come from, per country, on a
   spinnable world (no libraries; Natural Earth outlines). Social has no geography, so it isn't on it.
 - **PDF reports**: 📄 on any view (or `hopps report lm`) prints a multi-page report. It covers headlines with
@@ -182,7 +187,7 @@ needed); `open.er-api.com` for exchange rates; and, for the handles you set, You
 
 What GitHub can't see (the build setup, what leaves the device, a read of the code) comes from a JSON file that you or
 an agent write after an audit. **It lists weaknesses that aren't fixed yet: keep it in a private repo**, never beside
-public code. Hopps reads it again every 3 hours, and keeps the last good copy when it can't be read.
+public code. Hopps reads it again every 15 minutes, and keeps the last good copy when it can't be read.
 
 ```jsonc
 { "owner": "you", "audit": { "last": "2031-05-01", "next": "2031-08-01" },
@@ -194,8 +199,19 @@ public code. Hopps reads it again every 3 hours, and keeps the last good copy wh
     "severity": "high",             // critical high medium low info
     "state": "handed over",         // new, handed over, being fixed, fix written, in the next release, waits on you, accepted, fixed
     "note": "", "before": false,    // true: only matters if the next release goes out without the fix
-    "packages": ["left-pad"] }] }   // library alerts this finding already covers
+    "packages": ["left-pad"],       // library alerts this finding already covers
+    "covers": "privacy",            // the check this finding belongs to
+    "short": "A few words for the list", "waits": "The next build",
+    "ships": [{ "app": "myapp", "version": "2.0", "build": "20", "platform": "IOS", "tested": true }] }] }
 ```
+
+**Where a fix stands.** Each finding shows one of five stages: *not in the app yet* (a fix that is only written counts here),
+*applied* (in the app's code or final build), *tested* (that build's full tests passed), *waiting for review* and *released*.
+Write the version that carries the fix into `ships` once. From then on Hopps reads the rest from the stores: with the store,
+it stops alarming; out, it is released; turned down or pulled, it is open again. Only the named build or a later one counts.
+`platform` is `IOS`, `MAC_OS`, `TV_OS`, `VISION_OS`, `ANDROID`, `WINDOWS` or `GITHUB` (a release tag); the version furthest
+behind decides. An entry without a version says the fix is in that app's code; `state` `applied` or `tested` says it for all.
+Two lists on top of the page count what isn't fixed yet and what is fixed but hasn't been through its tests.
 
 A `fixed` finding also takes `fixedAt` and `proof` (where it was fixed, in one sentence).
 
